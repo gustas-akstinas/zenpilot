@@ -25,7 +25,7 @@ class MemoryKeyring(KeyringBackend):
 @pytest.fixture(autouse=True)
 def isolated(tmp_path, monkeypatch):
     """Every test gets its own settings folder and an in-memory keychain, never the real ones."""
-    monkeypatch.setenv("WEBLOGIN_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("PAMHELPER_HOME", str(tmp_path / "home"))
     old = keyring.get_keyring()
     ring = MemoryKeyring()
     keyring.set_keyring(ring)

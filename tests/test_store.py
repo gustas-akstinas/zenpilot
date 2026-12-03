@@ -2,14 +2,14 @@ import json
 
 import pytest
 
-from weblogin import store
+from pamhelper import store
 
 
 @pytest.mark.parametrize(
     "text, site",
     [
         ("pam.example.com", "pam.example.com"),
-        ("https://PAM.example.com/login?x=1", "pam.example.com"),
+        ("https://PAM.example.com/start?x=1", "pam.example.com"),
         ("https://pam.example.com:443/", "pam.example.com"),
         ("http://localhost:8000/a", "localhost:8000"),
         ("https://user@pam.example.com/", "pam.example.com"),
@@ -31,15 +31,15 @@ def test_is_local():
 
 
 def test_accounts_grants_and_removal(isolated):
-    store.add_account("https://pam.example.com/login", "claude.code", "s3cret", selectors={"submit": "#go"})
+    store.add_account("https://pam.example.com/start", "claude.code", "s3cret", selectors={"submit": "#go"})
     store.add_account("pam.example.com", "manager", "pw2", username="mgr@example.com")
-    assert isolated.items[("weblogin", "pam.example.com|claude.code")] == "s3cret"
-    assert "s3cret" not in (store.home() / "sites.json").read_text()  # passwords only in the keychain
+    assert isolated.items[("pamhelper", "pam.example.com|claude.code")] == "s3cret"
+    assert "s3cret" not in (store.home() / "sites.json").read_text()  # variables only in the keychain
     assert store.account("pam.example.com", "claude.code") == {
         "username": "claude.code",
         "selectors": {"submit": "#go"},
     }
-    assert store.password("PAM.example.com", "manager") == "pw2"
+    assert store.variable("PAM.example.com", "manager") == "pw2"
 
     assert not store.granted("pam.example.com", "claude.code")
     store.grant("pam.example.com", "claude.code")
@@ -56,7 +56,7 @@ def test_accounts_grants_and_removal(isolated):
 
     store.grant("pam.example.com", "claude.code")
     assert store.remove_account("pam.example.com", "claude.code")
-    assert store.password("pam.example.com", "claude.code") is None
+    assert store.variable("pam.example.com", "claude.code") is None
     assert not store.granted("pam.example.com", "claude.code")  # a re-added account asks again
     assert not store.remove_account("pam.example.com", "claude.code")
 

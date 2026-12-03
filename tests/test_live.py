@@ -1,7 +1,7 @@
-"""Sign in on local test pages in a real browser, with made-up credentials.
+"""Open local test pages in a real browser, with made-up variables.
 
 Chrome or Edge is started headless on a throwaway profile. Zen/Firefox runs only if
-WEBLOGIN_TEST_BIDI_PORT names a test browser that's already running with remote debugging on.
+PAMHELPER_TEST_BIDI_PORT names a test browser that's already running with remote debugging on.
 """
 
 import asyncio
@@ -21,7 +21,7 @@ from pathlib import Path
 import pytest
 import websockets
 
-from weblogin import login, store
+from pamhelper import page, store
 
 pytestmark = pytest.mark.live
 SITE_DIR = Path(__file__).with_name("site")
@@ -59,7 +59,7 @@ def chrome():
     if exe is None:
         pytest.skip("no Chrome or Edge")
     port = free_port()
-    profile = tempfile.mkdtemp(prefix="weblogin-test-")
+    profile = tempfile.mkdtemp(prefix="pamhelper-test-")
     proc = subprocess.Popen(
         [exe, "--headless=new", f"--remote-debugging-port={port}", f"--user-data-dir={profile}",
          "--no-first-run", "--no-default-browser-check", "about:blank"],
@@ -108,43 +108,43 @@ class Bidi:
         await self.ws.close()
 
 
-def save(site, account="tester", password="pa55-word", **kw):
-    store.add_account(site, account, password, **kw)
+def save(site, account="tester", variable="pa55-word", **kw):
+    store.add_account(site, account, variable, **kw)
     store.grant(site, account)
 
 
 async def test_chrome_one_step_form(site, chrome):
     save(site)
-    await cdp_open(chrome, f"http://{site}/login.html")
-    out = await login.sign_in(site, "tester", chrome)
+    await cdp_open(chrome, f"http://{site}/page.html")
+    out = await page.open_page(site, "tester", chrome)
     assert out.endswith(f"now at http://{site}/welcome.html."), out
 
 
-async def test_chrome_username_then_password(site, chrome):
+async def test_chrome_username_then_variable(site, chrome):
     save(site, "tester@example.com")
     await cdp_open(chrome, f"http://{site}/step1.html")
-    out = await login.sign_in(site, "tester@example.com", chrome)
+    out = await page.open_page(site, "tester@example.com", chrome)
     assert out.endswith(f"now at http://{site}/welcome.html."), out
 
 
-async def test_chrome_wrong_password_is_reported(site, chrome):
+async def test_chrome_wrong_variable_is_reported(site, chrome):
     save(site, "tester", "wrong")
-    await cdp_open(chrome, f"http://{site}/login.html")
-    out = await login.sign_in(site, "tester", chrome, wait=3)
+    await cdp_open(chrome, f"http://{site}/page.html")
+    out = await page.open_page(site, "tester", chrome, wait=3)
     assert "the form is still showing" in out, out
 
 
 async def test_bidi_one_step_form(site):
-    port = os.environ.get("WEBLOGIN_TEST_BIDI_PORT")
+    port = os.environ.get("PAMHELPER_TEST_BIDI_PORT")
     if not port:
-        pytest.skip("set WEBLOGIN_TEST_BIDI_PORT to a test Zen/Firefox with remote debugging on")
+        pytest.skip("set PAMHELPER_TEST_BIDI_PORT to a test Zen/Firefox with remote debugging on")
     save(site)
     async with Bidi(port) as b:
         ctx = (await b.send("browsingContext.create", {"type": "tab", "background": True}))["context"]
-        url = f"http://{site}/login.html"
+        url = f"http://{site}/page.html"
         await b.send("browsingContext.navigate", {"context": ctx, "url": url, "wait": "complete"})
     try:
-        out = await login.sign_in(site, "tester", int(port), "bidi")
+        out = await page.open_page(site, "tester", int(port), "bidi")
         assert out.endswith(f"now at http://{site}/welcome.html."), out
     finally:
         async with Bidi(port) as b:  # a new session: Zen gives the tab a new id, so find it by URL

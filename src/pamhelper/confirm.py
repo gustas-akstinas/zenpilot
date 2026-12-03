@@ -15,7 +15,7 @@ def text(site: str, account: str) -> str:
         f"An AI agent wants to sign in to {site} as {account}.\n\n"
         "Allow it now and for later sign-ins with this account?\n"
         "The agent never sees the password.\n\n"
-        f"To take this back later, run: weblogin revoke {site}"
+        f"To take this back later, run: pamhelper revoke {site}"
     )
 
 
@@ -29,7 +29,7 @@ def ask(site: str, account: str) -> bool:
     if shutil.which("zenity"):
         try:
             r = subprocess.run(
-                ["zenity", "--question", "--title=weblogin", f"--text={message}", "--ok-label=Allow",
+                ["zenity", "--question", "--title=pamhelper", f"--text={message}", "--ok-label=Allow",
                  "--cancel-label=Deny", "--default-cancel", f"--timeout={TIMEOUT}"],
                 capture_output=True, timeout=TIMEOUT + 5,
             )  # fmt: skip
@@ -52,13 +52,13 @@ def _windows(message: str) -> bool:
     MB_SETFOREGROUND, MB_TOPMOST = 0x10000, 0x40000
     flags = MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2 | MB_SETFOREGROUND | MB_TOPMOST
     IDYES = 6
-    return box(None, message, "weblogin", flags, 0, TIMEOUT * 1000) == IDYES
+    return box(None, message, "pamhelper", flags, 0, TIMEOUT * 1000) == IDYES
 
 
 def _mac(message: str) -> bool:
     quoted = message.replace("\\", "\\\\").replace('"', '\\"')
     script = (
-        f'display dialog "{quoted}" with title "weblogin" buttons {{"Deny", "Allow"}} '
+        f'display dialog "{quoted}" with title "pamhelper" buttons {{"Deny", "Allow"}} '
         f'default button "Deny" giving up after {TIMEOUT}'
     )
     try:

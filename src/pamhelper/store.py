@@ -1,6 +1,6 @@
-"""Accounts, the user's one-time grants, and passwords.
+"""Accounts, the user's one-time grants, and variables.
 
-Passwords are kept in the OS keychain (Windows Credential Manager, macOS Keychain, Secret Service)
+Variables are kept in the OS keychain (Windows Credential Manager, macOS Keychain, Secret Service)
 through keyring. sites.json and grants.json hold no secrets.
 """
 
@@ -13,12 +13,12 @@ from urllib.parse import urlsplit
 
 import keyring
 
-SERVICE = "weblogin"
+SERVICE = "pamhelper"
 LOCAL = {"localhost", "127.0.0.1", "[::1]"}
 
 
 def home() -> Path:
-    if env := os.environ.get("WEBLOGIN_HOME"):
+    if env := os.environ.get("PAMHELPER_HOME"):
         return Path(env)
     if sys.platform == "win32":
         base = os.environ.get("APPDATA") or Path.home() / "AppData/Roaming"
@@ -26,7 +26,7 @@ def home() -> Path:
         base = Path.home() / "Library/Application Support"
     else:
         base = os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config"
-    return Path(base) / "weblogin"
+    return Path(base) / "pamhelper"
 
 
 def site_of(text: str) -> str:
@@ -64,11 +64,11 @@ def _key(site: str, account: str) -> str:
 
 
 def add_account(
-    site: str, account: str, password: str, username: str | None = None, selectors: dict | None = None
+    site: str, account: str, variable: str, username: str | None = None, selectors: dict | None = None
 ) -> None:
     """Save an account. username is what's typed in the form, if it isn't the account name."""
     site = site_of(site)
-    keyring.set_password(SERVICE, _key(site, account), password)
+    keyring.set_password(SERVICE, _key(site, account), variable)
     sites = _read("sites.json")
     entry = {"username": username or account}
     if selectors := {k: v for k, v in (selectors or {}).items() if v}:
@@ -108,7 +108,7 @@ def accounts() -> list[tuple[str, str, str, bool]]:
     ]
 
 
-def password(site: str, account: str) -> str | None:
+def variable(site: str, account: str) -> str | None:
     return keyring.get_password(SERVICE, _key(site_of(site), account))
 
 
