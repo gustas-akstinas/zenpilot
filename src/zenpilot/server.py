@@ -1361,7 +1361,7 @@ async def _run_step(name: str, step: dict, tab: dict, acted: list[str]) -> str:
 
 async def _stop_after(tab: dict) -> str:
     """Why steps should stop before the next step, or ""."""
-    if time.monotonic() - _started.get() > STEPS_SECONDS:
+    if time.monotonic() - _started.get() >= STEPS_SECONDS:  # >=: Windows' clock ticks every ~15ms
         return "out of time"
     if await browser.dialog_note(tab["context"]):
         return "the page opened a dialog"
