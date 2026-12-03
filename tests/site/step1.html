@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Sign in: step 1</title></head>
+<body>
+<label>Email <input type="email" id="email" name="email"></label>
+<button type="button" id="next">Next</button>
+<script>
+  next.addEventListener("click", () => {
+    sessionStorage.setItem("user", email.value);
+    location.href = "step2.html";
+  });
+</script>
+</body>
+</html>

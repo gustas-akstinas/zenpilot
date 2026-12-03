@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Sign in</title></head>
+<body>
+<input placeholder="Search the site">
+<form id="f">
+  <label>Username <input name="username" autocomplete="username"></label>
+  <label>Password <input type="password" name="password"></label>
+  <a href="#">Forgot password?</a>
+  <button type="submit">Sign in</button>
+</form>
+<p id="err"></p>
+<script>
+  // Like a framework-controlled form: only what came through input events counts.
+  let user = "", pass = "";
+  f.username.addEventListener("input", (e) => { user = e.target.value; });
+  f.password.addEventListener("input", (e) => { pass = e.target.value; });
+  f.addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (user === "tester" && pass === "pa55-word") location.href = "welcome.html";
+    else err.textContent = "Wrong username or password";
+  });
+</script>
+</body>
+</html>

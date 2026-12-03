@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Sign in: step 2</title></head>
+<body>
+<label>Password <input type="password" id="pw"></label>
+<button type="button" id="go">Log in</button>
+<p id="err"></p>
+<script>
+  go.addEventListener("click", () => {
+    if (sessionStorage.getItem("user") === "tester@example.com" && pw.value === "pa55-word") location.href = "welcome.html";
+    else err.textContent = "Wrong password";
+  });
+</script>
+</body>
+</html>

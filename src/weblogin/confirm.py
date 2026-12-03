@@ -1,0 +1,68 @@
+"""The one-time question to the user: may agents sign in to this site with this account?
+
+Shown as a native dialog by this process, never answered through the agent.
+"""
+
+import shutil
+import subprocess
+import sys
+
+TIMEOUT = 120  # seconds; no answer is a no
+
+
+def text(site: str, account: str) -> str:
+    return (
+        f"An AI agent wants to sign in to {site} as {account}.\n\n"
+        "Allow it now and for later sign-ins with this account?\n"
+        "The agent never sees the password.\n\n"
+        f"To take this back later, run: weblogin revoke {site}"
+    )
+
+
+def ask(site: str, account: str) -> bool:
+    """True only if the user clicked Allow (Yes) within TIMEOUT."""
+    message = text(site, account)
+    if sys.platform == "win32":
+        return _windows(message)
+    if sys.platform == "darwin":
+        return _mac(message)
+    if shutil.which("zenity"):
+        try:
+            r = subprocess.run(
+                ["zenity", "--question", "--title=weblogin", f"--text={message}", "--ok-label=Allow",
+                 "--cancel-label=Deny", "--default-cancel", f"--timeout={TIMEOUT}"],
+                capture_output=True, timeout=TIMEOUT + 5,
+            )  # fmt: skip
+        except subprocess.TimeoutExpired:
+            return False
+        return r.returncode == 0
+    return False
+
+
+def _windows(message: str) -> bool:
+    import ctypes
+    from ctypes import wintypes
+
+    user32 = ctypes.WinDLL("user32")
+    # MessageBoxTimeoutW: MessageBoxW with a timeout. Exported by user32 since XP, though undocumented.
+    box = user32.MessageBoxTimeoutW
+    box.argtypes = [wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.UINT, wintypes.WORD, wintypes.DWORD]
+    box.restype = ctypes.c_int
+    MB_YESNO, MB_ICONQUESTION, MB_DEFBUTTON2 = 0x4, 0x20, 0x100
+    MB_SETFOREGROUND, MB_TOPMOST = 0x10000, 0x40000
+    flags = MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2 | MB_SETFOREGROUND | MB_TOPMOST
+    IDYES = 6
+    return box(None, message, "weblogin", flags, 0, TIMEOUT * 1000) == IDYES
+
+
+def _mac(message: str) -> bool:
+    quoted = message.replace("\\", "\\\\").replace('"', '\\"')
+    script = (
+        f'display dialog "{quoted}" with title "weblogin" buttons {{"Deny", "Allow"}} '
+        f'default button "Deny" giving up after {TIMEOUT}'
+    )
+    try:
+        r = subprocess.run(["osascript", "-e", script], capture_output=True, text=True, timeout=TIMEOUT + 5)
+    except subprocess.TimeoutExpired:
+        return False
+    return r.returncode == 0 and "button returned:Allow" in r.stdout and "gave up:true" not in r.stdout
