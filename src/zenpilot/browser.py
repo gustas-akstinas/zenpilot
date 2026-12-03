@@ -563,6 +563,10 @@ SCROLL_JS_FALLBACK = """(dx, dy, el) => {
   target.scrollBy({left: dx, top: dy, behavior: "instant"});
 }"""
 
+# Scroll el, or the page, by exactly dx and dy: takes back a wheel scroll that went too far.
+SCROLL_BACK_JS = """(dx, dy, el) =>
+  (el || document.scrollingElement).scrollBy({left: dx, top: dy, behavior: "instant"})"""
+
 # Run in zenpilot's sandbox around a right click: keeps Zen's own context menu closed when the
 # page shows none of its own, since a native menu would stay open over the user's window.
 MENU_GUARD_JS = """() => {
@@ -2797,6 +2801,20 @@ class Browser:
             state = now
         if state == before:
             await self.run(ctx, SCROLL_JS_FALLBACK, dx, dy, el)
+            return
+        # Windows can speed the wheel up (Firefox's system scroll override), so a scroll that went
+        # further than asked is taken back to the amount asked for. One that fell short is left: it
+        # reached the end, or the page handled the wheel itself.
+        i = 2 if el else 0  # el's offsets follow the window's
+        old = [float(v) for v in before.split(",")[i : i + 2]]
+        new = [float(v) for v in state.split(",")[i : i + 2]]
+        back = [0.0, 0.0]
+        for axis, want in enumerate((dx, dy)):
+            moved = new[axis] - old[axis]
+            if want and moved * want > want * want + 1:  # same way, and over a pixel further
+                back[axis] = want - moved
+        if any(back):
+            await self.run(ctx, SCROLL_BACK_JS, *back, el)
 
     async def set_viewport(self, tab: dict, width: int | None, height: int | None) -> tuple[int, int]:
         """Set the tab's viewport in CSS pixels, or reset it with None. Returns the page's new inner size.

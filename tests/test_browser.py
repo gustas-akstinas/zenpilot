@@ -2184,6 +2184,8 @@ class ScrollBrowser(FakeBrowser):
             return next(self.states)
         if fn == b.SCROLL_JS_FALLBACK:
             self.calls.append(("fallback", args))
+        if fn == b.SCROLL_BACK_JS:
+            self.calls.append(("back", args))
         if fn == b.SCROLLER_JS:
             return self.scroller
         if fn == b.SCROLLER_INFO_JS:
@@ -2202,7 +2204,7 @@ class ScrollBrowser(FakeBrowser):
 
 
 async def test_scroll_turns_the_wheel_at_the_viewports_center_and_reports_changes():
-    b = ScrollBrowser(["0,0", "0,600", "0,600"])
+    b = ScrollBrowser(["100,100", "100,600", "100,600"])
     out = await b.scroll(await b.tab("t1"), None, 500)
     ((method, params),) = b.calls
     ticks = params["actions"][0]["actions"]
@@ -2210,6 +2212,21 @@ async def test_scroll_turns_the_wheel_at_the_viewports_center_and_reports_change
     assert (ticks[0]["x"], ticks[0]["y"]) == (600, 400)
     assert out.startswith("Scrolled down. Viewport now at y=600 of 3000 (height 800), x=0 of 1200.\nPage changes:")
     assert out.endswith('+ r9 button "Item 21"')  # new content shows up, like after a click
+
+
+async def test_a_wheel_scroll_that_went_too_far_is_taken_back_to_the_amount_asked_for():
+    # Windows' system scroll override sped the wheel up: 500px asked for, 725px scrolled.
+    b = ScrollBrowser(["0,100", "0,825", "0,825"])
+    await b.scroll(await b.tab("t1"), "down", 500)
+    assert b.calls[1:] == [("back", (0.0, -225.0, None))]
+    lst = {"sharedId": "list"}  # in a list, its own offsets count, not the page's
+    b = ScrollBrowser(["0,0,0,600", "0,0,0,30", "0,0,0,30"], scroller=[lst, 150, 500], box=[300, 200, 0, 30, 300, 1200])
+    await b.scroll(await b.tab("t1"), "up", 400, b.key)
+    assert b.calls[1:] == [("back", (0.0, 170.0, lst))]
+    # Short of it is left alone: the page reached its end, or handled the wheel itself.
+    b = ScrollBrowser(["0,2000", "0,2200", "0,2200"])
+    await b.scroll(await b.tab("t1"), "down", 500)
+    assert len(b.calls) == 1
 
 
 async def test_scroll_with_a_ref_brings_it_into_view_or_scrolls_what_it_is_in():
