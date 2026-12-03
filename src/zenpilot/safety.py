@@ -143,11 +143,15 @@ def read_settings(path: Path = CONFIG_PATH) -> dict:
     """The settings as the file has them, after writing the default file if there's none."""
     if not path.exists():
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(DEFAULT_CONFIG)
+        path.write_text(DEFAULT_CONFIG, encoding="utf-8")
+    text = path.read_text(encoding="utf-8-sig")  # Notepad may have saved it with a byte order mark
     try:
-        return tomllib.loads(path.read_text())
+        return tomllib.loads(text)
     except tomllib.TOMLDecodeError as e:
-        raise ValueError(f"{path}: {e}") from None
+        hint = ""
+        if re.search(r'^[^#\n]*"[^"\n]*[A-Za-z]:\\', text, re.M):  # "C:\Users\..." in double quotes
+            hint = ". Write Windows paths in single quotes, like 'C:\\Users\\me\\Documents', or with / instead of \\"
+        raise ValueError(f"{path}: {e}{hint}") from None
 
 
 def desktop() -> bool:
@@ -272,13 +276,13 @@ def set_config_value(key: str, value, path: Path = CONFIG_PATH) -> None:
         kept = {normalize_domain(d) for d in saved.get(key, []) if isinstance(d, str)}
         added = set(desktop_settings()[0]) - kept
         value = [d for d in value if normalize_domain(d) not in added]
-    text = path.read_text()
-    line = f"{key} = {json.dumps(value)}"  # JSON strings, lists and bools are valid TOML here
+    text = path.read_text(encoding="utf-8-sig")
+    line = f"{key} = {json.dumps(value, ensure_ascii=False)}"  # JSON strings, lists and bools are valid TOML here
     pattern = re.compile(rf"(?ms)^{re.escape(key)}\s*=\s*(\[.*?\]|[^\n]*)")
     new = pattern.sub(lambda _: line, text, count=1) if pattern.search(text) else text.rstrip("\n") + f"\n{line}\n"
     if tomllib.loads(new).get(key) != value:
         raise ValueError(f"couldn't update {key} in {path}; edit it by hand")
-    path.write_text(new)
+    path.write_text(new, encoding="utf-8")
 
 
 def domain_of(url: str) -> str:
@@ -326,7 +330,7 @@ def check_upload(path: str, cfg: Config) -> str:
 
 def load_state(name: str) -> dict:
     try:
-        return json.loads((STATE_DIR / f"{name}.json").read_text())
+        return json.loads((STATE_DIR / f"{name}.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
 
@@ -334,8 +338,19 @@ def load_state(name: str) -> dict:
 def save_state(name: str, data: dict) -> None:
     STATE_DIR.mkdir(parents=True, exist_ok=True)
     tmp = STATE_DIR / f".{name}.{os.getpid()}.tmp"
-    tmp.write_text(json.dumps(data))
-    tmp.replace(STATE_DIR / f"{name}.json")
+    tmp.write_text(json.dumps(data), encoding="utf-8")
+    replace(tmp, STATE_DIR / f"{name}.json")
+
+
+def replace(src: Path, dst: Path) -> None:
+    """src.replace(dst), retried for a moment: on Windows it fails while another zenpilot reads dst."""
+    for _ in range(20):
+        try:
+            src.replace(dst)
+            return
+        except PermissionError:
+            time.sleep(0.05)
+    src.replace(dst)
 
 
 # "Allow for 12 Hours" answers: {domain: expiry timestamp}, in a state file so they survive a
@@ -401,5 +416,5 @@ def audit(
     if tab:
         record["tab"] = tab
     cfg.audit_log.parent.mkdir(parents=True, exist_ok=True)
-    with cfg.audit_log.open("a") as f:
+    with cfg.audit_log.open("a", encoding="utf-8") as f:
         f.write(json.dumps(record) + "\n")

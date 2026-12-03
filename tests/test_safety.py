@@ -6,6 +6,7 @@ import tomllib
 from pathlib import Path
 
 import pytest
+from conftest import symlink_or_skip
 
 from zenpilot.safety import (
     DEFAULT_CONFIG,
@@ -247,7 +248,7 @@ def test_uploads_only_from_listed_folders(tmp_path):
     other.mkdir()
     (docs / "sub" / "cv.pdf").write_text("%PDF")
     (other / "id.pdf").write_text("%PDF")
-    (docs / "link.pdf").symlink_to(other / "id.pdf")
+    symlink_or_skip(docs / "link.pdf", other / "id.pdf")
     c = cfg(tmp_path)
     c.upload_dirs = [docs.resolve()]
     assert check_upload(str(docs / "sub" / "cv.pdf"), c) == str((docs / "sub" / "cv.pdf").resolve())

@@ -16,6 +16,8 @@ from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from urllib.parse import quote, urlencode
 
+from . import safety
+
 ISSUES_URL = "https://github.com/beSaif/zenpilot/issues/new"
 SLOW_MS = 5000  # a tool call this slow is worth a look even when it worked
 MAX_URL = 8000  # GitHub rejects longer new-issue links
@@ -143,8 +145,8 @@ class SessionReport:
             self.path = directory / f"{self.started:%Y-%m-%d_%H%M%S}_{os.getpid()}.md"
         directory.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_name(self.path.name + ".tmp")
-        tmp.write_text(self.render())
-        tmp.replace(self.path)
+        tmp.write_text(self.render(), encoding="utf-8")
+        safety.replace(tmp, self.path)
         return self.path
 
 

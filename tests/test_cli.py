@@ -353,7 +353,7 @@ def test_config_path_and_get(config, monkeypatch, capsys, tmp_path):
     assert zenpilot(monkeypatch, "config", "get") == 0
     out = capsys.readouterr().out.splitlines()
     assert out[0] == 'allowlist = ["localhost", "127.0.0.1"]' and len(out) == len(safety.SETTINGS)
-    assert "profile = (not set)" in out and f'audit_log = "{tmp_path / "state/audit.jsonl"}"' in out
+    assert "profile = (not set)" in out and f"audit_log = {json.dumps(str(tmp_path / 'state/audit.jsonl'))}" in out
     assert zenpilot(monkeypatch, "config", "get", "reed_only") == 1
     assert "✗ unknown setting 'reed_only' (did you mean 'read_only'?)" in capsys.readouterr().out
     config.write_text("read_only = false\n")  # no allowlist in the file means no sites
@@ -556,7 +556,7 @@ def test_setup_says_what_it_did_and_what_to_do_next(fake_setup, zen_dir, config,
 def test_server_command(tmp_path, monkeypatch):
     monkeypatch.setenv("UV_CACHE_DIR", str(tmp_path / "cache"))
     monkeypatch.setattr(sys, "argv", ["/home/me/.local/bin/zenpilot", "setup"])
-    assert cli.server_command() == ["/home/me/.local/bin/zenpilot"]
+    assert cli.server_command() == [os.path.abspath("/home/me/.local/bin/zenpilot")]
     monkeypatch.setattr(sys, "prefix", str(tmp_path / "cache/archive-v0/abc"))
     monkeypatch.setattr(cli.shutil, "which", lambda name: f"/opt/bin/{name}")
     assert cli.server_command() == ["/opt/bin/uvx", "zenpilot"]
@@ -645,7 +645,7 @@ def test_report_of_a_missing_or_unreadable_file(config, tmp_path, capsys):
 def test_log_prints_a_timeline(tmp_path, monkeypatch, capsys):
     path = tmp_path / "config.toml"
     log = tmp_path / "audit.jsonl"
-    path.write_text(f'audit_log = "{log}"\n')
+    path.write_text(f"audit_log = '{log}'\n")
     monkeypatch.setattr(cli, "load_config", lambda: load_config(path))
     site = "career55.sapsf.eu"
     calls = [
@@ -669,7 +669,7 @@ def test_log_prints_a_timeline(tmp_path, monkeypatch, capsys):
 
 def test_log_names_the_tab_and_the_fields_a_call_worked_on(tmp_path, monkeypatch, capsys):
     path, log = tmp_path / "config.toml", tmp_path / "audit.jsonl"
-    path.write_text(f'audit_log = "{log}"\n')
+    path.write_text(f"audit_log = '{log}'\n")
     monkeypatch.setattr(cli, "load_config", lambda: load_config(path))
     fields = [{"ref": "r4", "value": {"chars": 3}}, {"ref": "r5", "value": {"chars": 4}}]
     calls = [
@@ -690,7 +690,7 @@ def test_log_names_the_tab_and_the_fields_a_call_worked_on(tmp_path, monkeypatch
 
 def test_log_fits_long_calls_in_120_columns(tmp_path, monkeypatch, capsys):
     path, log = tmp_path / "config.toml", tmp_path / "audit.jsonl"
-    path.write_text(f'audit_log = "{log}"\n')
+    path.write_text(f"audit_log = '{log}'\n")
     monkeypatch.setattr(cli, "load_config", lambda: load_config(path))
     record = {
         "ts": "2026-10-28T06:40:00+00:00",

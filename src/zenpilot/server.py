@@ -1361,7 +1361,7 @@ async def _run_step(name: str, step: dict, tab: dict, acted: list[str]) -> str:
 
 async def _stop_after(tab: dict) -> str:
     """Why steps should stop before the next step, or ""."""
-    if time.monotonic() - _started.get() > STEPS_SECONDS:
+    if time.monotonic() - _started.get() >= STEPS_SECONDS:  # >=: Windows' clock ticks every ~15ms
         return "out of time"
     if await browser.dialog_note(tab["context"]):
         return "the page opened a dialog"
@@ -1467,13 +1467,23 @@ async def serve() -> None:
     # Firefox keeps a BiDi session alive after its socket drops, which would lock
     # Zen until restart, so the session is ended explicitly on every way out.
     async def exit_on_signal():
-        with anyio.open_signal_receiver(signal.SIGTERM, signal.SIGINT, signal.SIGHUP) as signals:
-            async for _ in signals:
-                with anyio.move_on_after(3):
-                    await browser.close()
-                _finish()
-                # The stdio transport blocks in a thread read that cancellation can't interrupt.
-                os._exit(0)
+        if sys.platform == "win32":
+            # anyio can't receive signals on Windows, and there's no SIGHUP. Ctrl+C and Ctrl+Break
+            # still reach Python's handlers, which run on this thread and wake the loop.
+            got = anyio.Event()
+            loop = asyncio.get_running_loop()
+            for s in (signal.SIGINT, signal.SIGBREAK, signal.SIGTERM):
+                signal.signal(s, lambda *_: loop.call_soon_threadsafe(got.set))
+            await got.wait()
+        else:
+            with anyio.open_signal_receiver(signal.SIGTERM, signal.SIGINT, signal.SIGHUP) as signals:
+                async for _ in signals:
+                    break
+        with anyio.move_on_after(3):
+            await browser.close()
+        _finish()
+        # The stdio transport blocks in a thread read that cancellation can't interrupt.
+        os._exit(0)
 
     async with anyio.create_task_group() as tg:
         tg.start_soon(exit_on_signal)

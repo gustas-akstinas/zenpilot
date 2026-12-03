@@ -5,7 +5,6 @@ import asyncio
 import importlib.metadata
 import json
 import os
-import shlex
 import shutil
 import subprocess
 import sys
@@ -14,8 +13,8 @@ from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
 
+from . import dialogs, safety, zen
 from . import report as reports
-from . import safety, zen
 from .safety import (
     CONFIG_PATH,
     SETTINGS,
@@ -31,11 +30,28 @@ from .safety import (
 )
 
 NAME = "zenpilot"
-DESKTOP_CONFIG = Path(
-    "~/Library/Application Support/Claude/claude_desktop_config.json"
-    if zen.MAC
-    else "~/.config/Claude/claude_desktop_config.json"  # no official Linux app; community builds use this
-).expanduser()
+
+
+def _desktop_config() -> Path:
+    """Claude Desktop's config file. Where it is depends on the system, and on Windows on the installer."""
+    if zen.MAC:
+        return Path("~/Library/Application Support/Claude/claude_desktop_config.json").expanduser()
+    if not zen.WINDOWS:  # no official Linux app; community builds use this
+        return Path("~/.config/Claude/claude_desktop_config.json").expanduser()
+    local = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData/Local")
+    roaming = Path(os.environ.get("APPDATA") or Path.home() / "AppData/Roaming")
+    # The Store/MSIX app keeps its data in Claude-Data\claude_<package>, or redirects %APPDATA%\Claude into
+    # its package folder; the classic installer uses %APPDATA%\Claude itself.
+    folders = [
+        *sorted(local.glob("Claude-Data/claude_*")),
+        *sorted(local.glob("Packages/Claude_*/LocalCache/Roaming/Claude")),
+        roaming / "Claude",
+    ]
+    used = (f for f in folders if (f / "claude_desktop_config.json").exists() or (f / "Claude Extensions").is_dir())
+    return next(used, roaming / "Claude") / "claude_desktop_config.json"
+
+
+DESKTOP_CONFIG = _desktop_config()
 DESKTOP_REGISTERED = "✓ Claude Desktop: registered; restart Claude Desktop to load it"
 
 
@@ -49,19 +65,35 @@ CLAUDE_CODE_CONFIG = _claude_code_config()
 
 def server_command() -> list[str]:
     """The command MCP clients should run to start this zenpilot."""
-    cache = Path(os.environ.get("UV_CACHE_DIR", "~/.cache/uv")).expanduser().resolve()
+    default = "~/AppData/Local/uv/cache" if zen.WINDOWS else "~/.cache/uv"
+    if zen.WINDOWS and os.environ.get("LOCALAPPDATA"):
+        default = os.path.join(os.environ["LOCALAPPDATA"], "uv", "cache")
+    cache = Path(os.environ.get("UV_CACHE_DIR", default)).expanduser().resolve()
     if Path(sys.prefix).resolve().is_relative_to(cache):  # `uvx zenpilot`: this environment is temporary
         uvx = shutil.which("uvx")
         if not uvx:
             raise zen.ZenError("can't find uvx on PATH")
         return [uvx, NAME]
-    return [os.path.abspath(sys.argv[0])]  # not resolved: uv tool's ~/.local/bin symlink survives upgrades
+    script = os.path.abspath(sys.argv[0])  # not resolved: uv tool's ~/.local/bin symlink survives upgrades
+    if zen.WINDOWS and not os.path.splitext(script)[1] and os.path.isfile(script + ".exe"):
+        script += ".exe"  # Python may leave the .exe off the launcher's name
+    return [script]
+
+
+def _uv_tools() -> Path:
+    """Where `uv tool install` puts tools' environments."""
+    if tools := os.environ.get("UV_TOOL_DIR"):
+        return Path(tools).expanduser().resolve()
+    if zen.WINDOWS:
+        return Path(os.environ.get("APPDATA") or Path.home() / "AppData/Roaming", "uv", "tools").resolve()
+    data = Path(os.environ.get("XDG_DATA_HOME") or "~/.local/share").expanduser()
+    return (data / "uv/tools").resolve()
 
 
 def register_claude_code(cmd: list[str]) -> str:
     claude = shutil.which("claude")
     if not claude:
-        cmd_line = shlex.join(["claude", "mcp", "add", "--scope", "user", NAME, "--", *cmd])
+        cmd_line = zen.join_command(["claude", "mcp", "add", "--scope", "user", NAME, "--", *cmd])
         return f"· Claude Code: `claude` isn't on PATH, skipped. Once it is, run:\n    {cmd_line}"
     subprocess.run([claude, "mcp", "remove", "--scope", "user", NAME], capture_output=True)
     r = subprocess.run([claude, "mcp", "add", "--scope", "user", NAME, "--", *cmd], capture_output=True, text=True)
@@ -73,21 +105,21 @@ def register_claude_code(cmd: list[str]) -> str:
 def register_desktop(cmd: list[str], path: Path = DESKTOP_CONFIG) -> str:
     if not path.parent.exists():
         return "· Claude Desktop: not installed, skipped"
-    data = json.loads(path.read_text()) if path.exists() else {}
+    data = json.loads(path.read_text(encoding="utf-8-sig")) if path.exists() else {}
     entry = {"command": cmd[0], "args": cmd[1:]}
     servers = data.setdefault("mcpServers", {})
     if servers.get(NAME) == entry:
         return "✓ Claude Desktop: already registered"
     servers[NAME] = entry
     tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(json.dumps(data, indent=2) + "\n")
-    tmp.replace(path)
+    tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    safety.replace(tmp, path)
     return DESKTOP_REGISTERED
 
 
 def _registered(path: Path) -> str | None:
     try:
-        entry = json.loads(path.read_text()).get("mcpServers", {}).get(NAME)
+        entry = json.loads(path.read_text(encoding="utf-8-sig")).get("mcpServers", {}).get(NAME)
     except (OSError, ValueError):
         return None
     return " ".join([entry["command"], *entry.get("args", [])]) if entry else None
@@ -98,16 +130,19 @@ def _desktop_extensions(base: Path) -> list[tuple[str, str, bool]]:
     found = []
     for manifest in sorted(base.glob("Claude Extensions/*/manifest.json")):
         try:
-            data = json.loads(manifest.read_text())
+            data = json.loads(manifest.read_text(encoding="utf-8-sig"))
         except (OSError, ValueError):
             continue
         if data.get("name") != NAME:
             continue
         # The bundle updates itself, so the manifest can be older than the package that actually runs.
-        installed = sorted(manifest.parent.glob(f".venv/lib/*/site-packages/{NAME}-*.dist-info"))
+        venv = manifest.parent / ".venv"  # lib/python3.x/site-packages, or Lib/site-packages on Windows
+        info = f"{NAME}-*.dist-info"
+        installed = sorted([*venv.glob(f"lib/*/site-packages/{info}"), *venv.glob(f"Lib/site-packages/{info}")])
         version = installed[-1].name[len(NAME) + 1 : -len(".dist-info")] if installed else data.get("version", "?")
         try:
-            settings = json.loads((base / "Claude Extensions Settings" / f"{manifest.parent.name}.json").read_text())
+            settings_file = base / "Claude Extensions Settings" / f"{manifest.parent.name}.json"
+            settings = json.loads(settings_file.read_text(encoding="utf-8-sig"))
         except (OSError, ValueError):
             settings = {}
         found.append((manifest.parent.name, version, settings.get("isEnabled", True)))
@@ -259,10 +294,11 @@ def _claude_code() -> tuple[bool, str | None, str]:
         cmd = " ".join(filter(None, [fields.get("Command"), fields.get("Args")]))
         return True, cmd or NAME, fields.get("Scope", "user").split()[0].lower()
     try:
-        data = json.loads(CLAUDE_CODE_CONFIG.read_text())
+        data = json.loads(CLAUDE_CODE_CONFIG.read_text(encoding="utf-8-sig"))
     except (OSError, ValueError):
         return bool(claude), None, ""
-    local = data.get("projects", {}).get(os.getcwd(), {})
+    projects = data.get("projects", {})
+    local = projects.get(os.getcwd()) or projects.get(os.getcwd().replace("\\", "/")) or {}  # Windows: C:/...
     for scope, servers in [("user", data.get("mcpServers")), ("local", local.get("mcpServers"))]:
         if entry := (servers or {}).get(NAME):
             return True, " ".join([entry.get("command", ""), *entry.get("args", [])]), scope
@@ -374,6 +410,17 @@ def _checks() -> list[Check]:
         add("Popups", "Questions", "na", "off (prompts = false), so blocked sites just fail")
     elif zen.MAC:
         add("Popups", "Questions", "ok", "macOS dialogs")
+    elif zen.WINDOWS:
+        if dialogs.available():
+            add("Popups", "Questions", "ok", "Windows dialogs (through PowerShell)")
+        else:
+            add(
+                "Popups",
+                "Questions",
+                "problem",
+                "can't find powershell.exe, so nobody can answer when zenpilot asks to allow a site",
+                "allow sites ahead of time: zenpilot allow <site>",
+            )
     else:
         display = os.environ.get("WAYLAND_DISPLAY") or os.environ.get("DISPLAY")
         kde = "KDE" in os.environ.get("XDG_CURRENT_DESKTOP", "")
@@ -478,18 +525,16 @@ def doctor(args) -> int:
 
 def unregister_desktop(path: Path = DESKTOP_CONFIG) -> None:
     """Take zenpilot out of Claude Desktop's config, keeping its other servers and settings."""
-    data = json.loads(path.read_text())
+    data = json.loads(path.read_text(encoding="utf-8-sig"))
     data.get("mcpServers", {}).pop(NAME, None)
     tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(json.dumps(data, indent=2) + "\n")
-    tmp.replace(path)
+    tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    safety.replace(tmp, path)
 
 
 def _uv_tool() -> bool:
     """Whether this zenpilot was installed with `uv tool install`."""
-    data = Path(os.environ.get("XDG_DATA_HOME") or "~/.local/share").expanduser()
-    tools = Path(os.environ.get("UV_TOOL_DIR") or data / "uv/tools").expanduser().resolve()
-    return Path(sys.prefix).resolve() == tools / NAME
+    return Path(sys.prefix).resolve() == _uv_tools() / NAME
 
 
 def _own_folder(path: Path) -> bool:
@@ -529,7 +574,7 @@ def _unregister_steps(steps: list, later: list) -> None:
             if r.returncode:
                 raise ValueError((r.stderr or r.stdout).strip())
 
-        steps.append((f"zenpilot from Claude Code (`claude {shlex.join(remove[1:])}`)", from_claude_code))
+        steps.append((f"zenpilot from Claude Code (`claude {zen.join_command(remove[1:])}`)", from_claude_code))
     elif code:
         later.append(f"Claude Code: run `claude mcp remove --scope {scope} zenpilot`.")
     if _registered(DESKTOP_CONFIG):
@@ -750,11 +795,11 @@ def _edit() -> int:
         read_settings(CONFIG_PATH)  # writes the default file if there's none
     except ValueError:
         pass  # broken, which is what the editor is for
-    editor = os.environ.get("VISUAL") or os.environ.get("EDITOR")
+    editor = os.environ.get("VISUAL") or os.environ.get("EDITOR") or ("notepad" if zen.WINDOWS else None)
     try:
         if not editor:
             raise OSError
-        subprocess.run([*shlex.split(editor), str(CONFIG_PATH)])
+        subprocess.run([*zen.split_command(editor), str(CONFIG_PATH)])
     except OSError:
         why = f"Couldn't run {editor}" if editor else "No editor set ($VISUAL or $EDITOR)"
         print(f"{why}. Open this file in any text editor:\n{CONFIG_PATH}")
@@ -780,7 +825,9 @@ def report(args) -> int:
         print("No session reports yet. zenpilot writes one when Claude runs into trouble.")
         return 0
     try:
-        text = path.read_text()
+        if path.is_dir():  # Windows says "Permission denied" for a folder
+            raise IsADirectoryError(21, "Is a directory")
+        text = path.read_text(encoding="utf-8")
     except FileNotFoundError:
         print(f"No report at {path}")
         return 1
@@ -806,6 +853,13 @@ def report(args) -> int:
 
 def _copy(text: str) -> bool:
     """Put text on the clipboard. False if this machine has no tool for it, or it failed."""
+    if zen.WINDOWS:  # clip.exe reads UTF-16 text that starts with a byte order mark
+        try:
+            data = b"\xff\xfe" + text.encode("utf-16-le")
+            subprocess.run(["clip"], input=data, check=True, timeout=5, creationflags=subprocess.CREATE_NO_WINDOW)
+            return True
+        except (OSError, subprocess.SubprocessError):
+            return False
     tools = [["pbcopy"]] if zen.MAC else [["wl-copy"], ["xclip", "-selection", "clipboard"], ["xsel", "-ib"]]
     for cmd in tools:
         if shutil.which(cmd[0]):
@@ -832,7 +886,7 @@ def _target(r: dict) -> str:
 def log(args) -> int:
     path = load_config().audit_log
     try:
-        lines = path.read_text().splitlines()
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
     except FileNotFoundError:
         print(f"No audit log at {path} yet.")
         return 0
@@ -876,10 +930,8 @@ def _update() -> None:
     Offline or slow, the installed version runs. A clone, the Desktop extension (which updates
     itself) or a version pinned at install time is left alone.
     """
-    data = Path(os.environ.get("XDG_DATA_HOME") or "~/.local/share").expanduser()
-    tools = Path(os.environ.get("UV_TOOL_DIR") or data / "uv/tools").expanduser().resolve()
     uv = shutil.which("uv")
-    if os.environ.get("ZENPILOT_UPDATED") or not uv or Path(sys.prefix).resolve() != tools / NAME:
+    if os.environ.get("ZENPILOT_UPDATED") or not uv or not _uv_tool():
         return
     before = importlib.metadata.version(NAME)
     env = {**os.environ, "UV_HTTP_TIMEOUT": "8", "UV_HTTP_RETRIES": "0"}
@@ -889,6 +941,10 @@ def _update() -> None:
         return
     if importlib.metadata.version(NAME) != before:
         os.environ["ZENPILOT_UPDATED"] = "1"  # once per start
+        if zen.WINDOWS:
+            # Windows has no exec: os.execv starts a new process and ends this one, and Claude would take
+            # that for the server quitting. Run the new version as a child on the same stdin and stdout.
+            sys.exit(subprocess.run(server_command() + sys.argv[1:]).returncode)
         os.execv(sys.argv[0], sys.argv)
 
 
@@ -904,6 +960,12 @@ docs: https://github.com/beSaif/zenpilot#readme
 
 
 def main() -> None:
+    if zen.WINDOWS:
+        # Piped or redirected, Python writes the ANSI code page, which has no ✓ or →. The MCP channel
+        # doesn't go through these: the server writes UTF-8 to the raw stdout.
+        for stream in (sys.stdout, sys.stderr):
+            if stream and not stream.isatty() and hasattr(stream, "reconfigure"):
+                stream.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(
         prog=NAME,
         description="With no command, runs the MCP server that Claude starts.",

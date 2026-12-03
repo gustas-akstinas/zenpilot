@@ -9,6 +9,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 import pytest
+from conftest import symlink_or_skip
 from mcp import Client, StdioServerParameters
 from mcp.types import ToolListChangedNotification
 
@@ -814,7 +815,7 @@ async def test_har_export_caps_bodies_and_never_overwrites(env, tmp_path):
 async def test_har_export_only_writes_har_files_in_the_state_or_temp_folder(env, tmp_path):
     outside = Path.home() / "zenpilot-test.har"
     link = tmp_path / "link.har"
-    link.symlink_to(outside)
+    symlink_or_skip(link, outside)
     for path in [str(outside), str(link), str(tmp_path / "capture.json"), "capture.har"]:
         with pytest.raises(server.ToolError, match="can only be saved in|isn't an absolute path to a .har"):
             await server.har_export(path=path)
@@ -1256,7 +1257,7 @@ async def test_over_stdio_the_list_changes_with_the_config_and_the_client_is_tol
     def write(read_only):
         path.write_text(
             f"read_only = {'true' if read_only else 'false'}\nauto_launch = false\nprompts = false\n"
-            f'audit_log = "{tmp_path / "audit.jsonl"}"\nreport_dir = "{tmp_path / "reports"}"\n'
+            f"audit_log = '{tmp_path / 'audit.jsonl'}'\nreport_dir = '{tmp_path / 'reports'}'\n"
         )
 
     write(read_only=False)

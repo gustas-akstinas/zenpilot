@@ -17,6 +17,7 @@ import re
 import shutil
 import socket
 import subprocess
+import sys
 import threading
 import time
 from contextlib import asynccontextmanager
@@ -80,8 +81,8 @@ def config(tmp_path):
             f"port = {PORT}\n"
             f"profile = {json.dumps(PROFILE)}\n"  # if Zen has to be started again, the test one
             "prompts = false\n"
-            f'audit_log = "{tmp_path / "audit.jsonl"}"\n'
-            f'report_dir = "{tmp_path / "reports"}"\n'
+            f"audit_log = '{tmp_path / 'audit.jsonl'}'\n"
+            f"report_dir = '{tmp_path / 'reports'}'\n"
         )
 
     write()
@@ -114,7 +115,8 @@ class Session:
 
 @asynccontextmanager
 async def zenpilot(config):
-    exe = shutil.which("zenpilot", path=str(ROOT / ".venv" / "bin")) or "zenpilot"
+    venv = os.pathsep.join(str(ROOT / ".venv" / d) for d in ("bin", "Scripts"))  # Scripts on Windows
+    exe = shutil.which("zenpilot", path=venv) or "zenpilot"
     env = {"ZENPILOT_CONFIG": str(config.path), "ZENPILOT_STATE": str(config.state)}
     params = StdioServerParameters(command=exe, env=env)
     async with Client(params) as client:
@@ -599,7 +601,8 @@ async def test_resize_window(site, config):
         # The size is read back from the page's innerWidth and innerHeight.
         assert f"Viewport of {tab} is now 400x700." in await s.ok("resize_window", width=400, height=700)
         narrow = await screenshot_width(s)
-        assert narrow < normal and narrow % 400 == 0  # 400 CSS pixels at the screen's pixel ratio
+        # 400 CSS pixels at the screen's pixel ratio, which Windows' display scaling can make fractional
+        assert narrow < normal and 400 <= narrow <= 1600 and (narrow % 400 == 0 or sys.platform == "win32")
         await s.ok("navigate", url=f"{site}/page2.html")  # the size stays through navigations
         assert await screenshot_width(s) == narrow
         assert "(normal size)" in await s.ok("resize_window")
@@ -824,7 +827,7 @@ async def test_network_requests_and_bodies(site, config):
         assert 'Response body (37 bytes):\n{"greeting": "hello from data.json"}' in detail
 
         saved = await s.ok("har_export", include_bodies=True)
-        path = Path(re.search(r" to (/.+\.har)\.$", saved).group(1))
+        path = Path(re.search(r" to (.+\.har)\.$", saved).group(1))  # /... or C:\...
         assert path.parent.resolve() == (config.state / "har").resolve()
         entries = {e["request"]["url"]: e for e in json.loads(path.read_text())["log"]["entries"]}
         assert entries[f"{site}/data.json"]["response"]["content"]["text"] == '{"greeting": "hello from data.json"}\n'
@@ -860,7 +863,8 @@ async def test_network_route_stubs_or_fails_a_request(site, config):
 
 
 def test_doctor_sees_the_running_zen(config):
-    exe = shutil.which("zenpilot", path=str(ROOT / ".venv" / "bin")) or "zenpilot"
+    venv = os.pathsep.join(str(ROOT / ".venv" / d) for d in ("bin", "Scripts"))  # Scripts on Windows
+    exe = shutil.which("zenpilot", path=venv) or "zenpilot"
     env = {**os.environ, "ZENPILOT_CONFIG": str(config.path), "ZENPILOT_STATE": str(config.state)}
     # Without `claude`, which would start your registered zenpilot to check it, for up to 10s.
     env["PATH"] = os.pathsep.join(d for d in env["PATH"].split(os.pathsep) if not (Path(d) / "claude").exists())
