@@ -56,17 +56,25 @@ Either way, zenpilot updates itself to the newest release each time Claude start
 on one version with uv, install it pinned: `uv tool install zenpilot==0.9.0`.
 
 <details>
-<summary>What you need, and Linux notes</summary>
+<summary>What you need, and Linux and Windows notes</summary>
 
-zenpilot is alpha, built and tested on macOS and NixOS (Wayland) with Zen 1.23.
+zenpilot is alpha, built and tested on macOS, NixOS (Wayland) and Windows 11 with Zen 1.23 and 1.24.
 
-You need Zen in `/Applications` on a Mac, or on Linux on `PATH`, in `/opt/zen`,
-`~/.local/share/zen` or as the Flatpak. If zenpilot can't find it on Linux, set `ZENPILOT_ZEN`
-to the command that starts it.
+You need Zen in `/Applications` on a Mac; on Linux on `PATH`, in `/opt/zen`,
+`~/.local/share/zen` or as the Flatpak; on Windows installed with its installer (usually
+`C:\Program Files\Zen Browser`), with winget or with Scoop. If zenpilot can't find it on Linux
+or Windows, set `ZENPILOT_ZEN` to the command that starts it.
 
 **Linux:** popups use `zenity` (or `kdialog`) and `notify-send`. Without them zenpilot can't
 ask you, so allow sites ahead of time with `zenpilot allow <site>`. Claude Desktop has no Linux
 app, so use Claude Code.
+
+**Windows:** popups are Windows dialogs, shown through the PowerShell that comes with Windows.
+Settings and logs are in the same places as elsewhere, under your user folder
+(`C:\Users\<you>\.config\zenpilot` and `C:\Users\<you>\.local\state\zenpilot`). In
+`config.toml`, write Windows paths in single quotes, like `'C:\Users\me\Documents'`, or with
+`/`. While Zen's window isn't in front, a tab Claude opens or switches to may not be selected
+until you click on Zen, because Windows doesn't let a background app take the focus.
 
 </details>
 
@@ -79,7 +87,8 @@ The first time, a few popups may show up. Only you see them, not Claude:
 - **Which profile?** `zenpilot` is a fresh profile that isn't logged in to anything. Pick
   your own profile if you want Claude to use sites you're logged into.
 - **Restart Zen?** If Zen is already open without remote control, zenpilot offers to restart
-  it. Your tabs come back on a Mac; on Linux, tabs you opened in the last few seconds may not.
+  it. Your tabs come back on a Mac; on Linux and Windows, tabs you opened in the last few seconds
+  may not.
 - **Allow this site?** Choose *Don't Allow*, *Always Allow* or *Allow for 12 Hours*. Enter
   picks *Allow for 12 Hours*; Esc or closing it picks *Don't Allow*. If you miss it, Claude asks
   again next time. After *Don't Allow* it waits 10 minutes, or run `zenpilot allow <site>`.

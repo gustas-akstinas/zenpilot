@@ -31,7 +31,10 @@ def desktop(monkeypatch):
     monkeypatch.setenv("ZENPILOT_DESKTOP", "1")
 
 
-def config(tmp_path, text='allowlist = ["localhost", "github.com"]\nupload_dirs = ["/srv/docs"]\n'):
+DOCS = Path("/srv/docs").resolve()
+
+
+def config(tmp_path, text=f'allowlist = ["localhost", "github.com"]\nupload_dirs = [\'{DOCS}\']\n'):
     path = tmp_path / "config.toml"
     path.write_text(text)
     return path
@@ -41,11 +44,11 @@ def test_desktop_settings_add_to_the_file(tmp_path, monkeypatch):
     path = config(tmp_path)
     monkeypatch.setenv("ZENPILOT_EXTRA_ALLOWLIST", "example.com, GitHub.com\nhttps://news.ycombinator.com/item  ::1")
     monkeypatch.setenv("ZENPILOT_READ_ONLY", "true")
-    monkeypatch.setenv("ZENPILOT_EXTRA_UPLOAD_DIRS", f"/srv/docs\n{tmp_path}/My Files\n")
+    monkeypatch.setenv("ZENPILOT_EXTRA_UPLOAD_DIRS", f"{DOCS}\n{tmp_path}/My Files\n")
     c = load_config(path)
     assert c.allowlist == ["localhost", "github.com", "example.com", "news.ycombinator.com", "::1"]
     assert c.read_only is True
-    assert c.upload_dirs == [Path("/srv/docs").resolve(), (tmp_path / "My Files").resolve()]
+    assert c.upload_dirs == [DOCS, (tmp_path / "My Files").resolve()]
     assert "example.com" not in path.read_text()  # added on each load, never written
 
 
@@ -62,7 +65,7 @@ def test_unset_desktop_settings_change_nothing(tmp_path, monkeypatch):
     monkeypatch.setenv("ZENPILOT_EXTRA_ALLOWLIST", "${user_config.allowed_sites}")
     monkeypatch.setenv("ZENPILOT_EXTRA_UPLOAD_DIRS", "")
     c = load_config(config(tmp_path))
-    assert c.allowlist == ["localhost", "github.com"] and c.upload_dirs == [Path("/srv/docs").resolve()]
+    assert c.allowlist == ["localhost", "github.com"] and c.upload_dirs == [DOCS]
 
 
 @pytest.mark.parametrize(

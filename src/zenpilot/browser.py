@@ -78,7 +78,8 @@ HISTORY_STEPS = {"back": -1, "forward": 1}
 # The tab ({"id", "context"}) an input action loaded a page in. Per call, since tool calls run
 # at the same time: each MCP request runs in its own task, with its own copy.
 landed: ContextVar[dict | None] = ContextVar("landed", default=None)
-_pending: set[asyncio.Future] = set()  # activate commands whose reply nothing waits for
+_pending: set[asyncio.Future] = set()  # activate and setViewport commands whose reply nothing waits for
+VIEWPORT_WAIT = 10  # seconds set_viewport waits for the page to take the new size
 NETWORK_IDLE_MS = 500  # with no request in flight for this long, wait_for's network_idle holds
 SETTLE_MS = 400  # a page whose URL and requests stayed still this long is done going somewhere
 SETTLE_SECONDS = 3  # the longest a history step or a move within the page waits for that
@@ -264,7 +265,11 @@ BADGE_JS = """(state, send, text, steps, linger) => {
     }, linger);
   }
 }""".replace(
-    "LOGO", (files("zenpilot") / "logo.svg").read_text().strip().replace("<svg ", '<svg aria-hidden="true" ', 1)
+    "LOGO",
+    (files("zenpilot") / "logo.svg")
+    .read_text(encoding="utf-8")
+    .strip()
+    .replace("<svg ", '<svg aria-hidden="true" ', 1),
 )
 
 # Where a click on the element lands, as WebDriver aims it: the middle of the visible part of its
@@ -2794,8 +2799,27 @@ class Browser:
             await self.run(ctx, SCROLL_JS_FALLBACK, dx, dy, el)
 
     async def set_viewport(self, tab: dict, width: int | None, height: int | None) -> tuple[int, int]:
-        """Set the tab's viewport in CSS pixels, or reset it with None. Returns the page's new inner size."""
+        """Set the tab's viewport in CSS pixels, or reset it with None. Returns the page's new inner size.
+
+        Zen resizes the page at once, but while its window is covered (on Windows, behind Claude) its
+        reply may never come, so this stops waiting once the page has the size asked for, or on a
+        reset once its size has changed and settled. Errors that do come in time are raised.
+        """
+        ctx = tab["context"]
         viewport = None if width is None else {"width": width, "height": height}
-        await self.call("browsingContext.setViewport", {"context": tab["context"], "viewport": viewport})
-        w, h, *_ = await self.run(tab["context"], SCROLL_INFO_JS)
+        before = (await self.run(ctx, SCROLL_INFO_JS))[:2]
+        sent = asyncio.ensure_future(self.call("browsingContext.setViewport", {"context": ctx, "viewport": viewport}))
+        _pending.add(sent)
+        sent.add_done_callback(lambda t: _pending.discard(t) or t.cancelled() or t.exception())
+        last = None
+        for _ in range(int(VIEWPORT_WAIT / 0.1)):
+            await asyncio.wait({sent}, timeout=0.1)
+            if sent.done():
+                sent.result()
+                break
+            size = (await self.run(ctx, SCROLL_INFO_JS))[:2]
+            if size == [width, height] or (viewport is None and size != before and size == last):
+                break
+            last = size
+        w, h, *_ = await self.run(ctx, SCROLL_INFO_JS)
         return w, h

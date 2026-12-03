@@ -1467,6 +1467,8 @@ async def test_response_bodies_come_from_zens_data_collector():
 class ViewportBrowser(FakeBrowser):
     """Records setViewport and answers the page's inner size."""
 
+    viewport = {"viewport": None}
+
     async def call(self, method, params=None, timeout=30):
         if method != "browsingContext.setViewport":
             return await super().call(method, params, timeout)

@@ -1,4 +1,4 @@
-"""Finding, preparing and launching Zen profiles (macOS and Linux)."""
+"""Finding, preparing and launching Zen profiles (macOS, Linux and Windows)."""
 
 import configparser
 import os
@@ -15,6 +15,9 @@ from collections.abc import Callable
 from pathlib import Path
 
 MAC = sys.platform == "darwin"
+WINDOWS = sys.platform == "win32"
+if WINDOWS:
+    from . import win
 ZEN_APP = Path("/Applications/Zen.app")
 ZEN_BIN = ZEN_APP / "Contents/MacOS/zen"
 FLATPAK_ID = "app.zen_browser.zen"
@@ -33,6 +36,8 @@ def _data_dir() -> Path:
     home = Path.home()
     if MAC:
         return home / "Library/Application Support/zen"
+    if WINDOWS:
+        return win.data_dir()
     config = Path(os.environ.get("XDG_CONFIG_HOME") or home / ".config")
     flatpak = home / ".var/app" / FLATPAK_ID
     candidates = [home / ".zen", config / "zen", flatpak / ".zen", flatpak / "config/zen"]
@@ -75,12 +80,15 @@ class ZenRunning(ZenError):
 def command() -> list[str] | None:
     """The command that runs Zen, or None if it isn't installed.
 
-    On Linux, $ZENPILOT_ZEN overrides the search (it may hold a command with arguments).
+    On Linux and Windows, $ZENPILOT_ZEN overrides the search (it may hold a command with arguments).
     """
     if MAC:
         return [str(ZEN_BIN)] if ZEN_BIN.exists() else None
     if override := os.environ.get("ZENPILOT_ZEN"):
-        return shlex.split(override)
+        return split_command(override)
+    if WINDOWS:
+        found = shutil.which("zen.exe") or next((str(p) for p in win.zen_candidates() if p.is_file()), None)
+        return [found] if found else None
     for name in ("zen", "zen-browser", "zen-bin"):
         if found := shutil.which(name):
             return [found]
@@ -92,6 +100,18 @@ def command() -> list[str] | None:
     return None
 
 
+def split_command(line: str) -> list[str]:
+    """A command line as arguments. Windows paths keep their backslashes; quotes group, as in cmd."""
+    if not WINDOWS:
+        return shlex.split(line)
+    return [a[1:-1] if len(a) > 1 and a[0] == a[-1] == '"' else a for a in shlex.split(line, posix=False)]
+
+
+def join_command(args: list[str]) -> str:
+    """Arguments as a command line to paste in this system's shell."""
+    return subprocess.list2cmdline(args) if WINDOWS else shlex.join(args)
+
+
 def not_installed() -> str:
     if MAC:
         return f"Zen isn't installed at {ZEN_APP}. Get it from https://zen-browser.app"
@@ -100,16 +120,16 @@ def not_installed() -> str:
 
 def installed_at() -> str:
     cmd = command()
-    return str(ZEN_APP if MAC else shlex.join(cmd)) if cmd else ""
+    return str(ZEN_APP if MAC else join_command(cmd)) if cmd else ""
 
 
 def quit_keys() -> str:
-    return "Cmd+Q" if MAC else "Ctrl+Q"
+    return "Cmd+Q" if MAC else "Ctrl+Shift+Q" if WINDOWS else "Ctrl+Q"
 
 
 def _profiles() -> dict[str, Path]:
     ini = configparser.ConfigParser(interpolation=None)
-    ini.read(ZEN_DIR / "profiles.ini")
+    ini.read(ZEN_DIR / "profiles.ini", encoding="utf-8")
     found = {}
     for section in ini.sections():
         s = ini[section]
@@ -132,7 +152,8 @@ def describe(name: str) -> str:
     if not path or not (path / "prefs.js").exists():
         return "never used"
     used = (path / "prefs.js").stat().st_mtime
-    notes = ["open now" if holder(path) else time.strftime("last used %b %-d, %Y", time.localtime(used))]
+    day = time.localtime(used)  # not %-d, which Windows doesn't know
+    notes = ["open now" if holder(path) else time.strftime(f"last used %b {day.tm_mday}, %Y", day)]
     if account := prefs(path, "prefs.js").get("services.sync.username"):
         notes.append("signed in as " + account.strip('"'))
     return ", ".join(notes)
@@ -184,12 +205,12 @@ def delete_profile(name: str, dry_run: bool = False) -> Path:
     if not path.resolve().is_relative_to(ZEN_DIR.resolve()) or path.resolve() == ZEN_DIR.resolve():
         raise ZenError(f"The '{name}' profile is at {path}, outside Zen's folder, so zenpilot leaves it. {manual}")
     ini = ZEN_DIR / "profiles.ini"
-    lines = ini.read_text().splitlines(keepends=True)
+    lines = ini.read_text(encoding="utf-8").splitlines(keepends=True)
     heads = [(i, m[1]) for i, line in enumerate(lines) if (m := re.match(r"\s*\[([^\]]+)\]\s*$", line))]
     parsed, installs = configparser.ConfigParser(interpolation=None), configparser.ConfigParser(interpolation=None)
     try:
         parsed.read_string("".join(lines))
-        installs.read(ZEN_DIR / "installs.ini")
+        installs.read(ZEN_DIR / "installs.ini", encoding="utf-8")
     except configparser.Error as e:
         raise ZenError(f"Can't read Zen's profile list: {e}. {manual}") from None
     section = next(s for _, s in heads if s.startswith("Profile") and parsed[s].get("Name") == name)
@@ -211,7 +232,7 @@ def delete_profile(name: str, dry_run: bool = False) -> Path:
         if not skip:
             out.append(line)
     tmp = ini.with_name("profiles.ini.zenpilot-tmp")
-    tmp.write_text("".join(out))
+    tmp.write_text("".join(out), encoding="utf-8")
     tmp.replace(ini)
     if path.exists():
         shutil.rmtree(path)
@@ -220,7 +241,7 @@ def delete_profile(name: str, dry_run: bool = False) -> Path:
 
 def prefs(profile: Path, file: str = "user.js") -> dict[str, str]:
     try:
-        return dict(_PREF_RE.findall((profile / file).read_text()))
+        return dict(_PREF_RE.findall((profile / file).read_text(encoding="utf-8", errors="replace")))
     except FileNotFoundError:
         return {}
 
@@ -271,7 +292,7 @@ def _without(lines: list[str], spans: list[tuple[int, int]], keep_first: bool) -
 def _user_js(profile: Path) -> tuple[list[str], list[tuple[int, int]], dict[str, str]]:
     """user.js as lines, the spans of zenpilot's blocks, and the prefs they set."""
     try:  # newline="" keeps a CRLF user.js as it is
-        with open(profile / "user.js", newline="") as f:
+        with open(profile / "user.js", newline="", encoding="utf-8") as f:
             lines = f.read().splitlines(keepends=True)
     except FileNotFoundError:
         lines = []
@@ -310,7 +331,7 @@ def ensure_prefs(profile: Path, wanted: list[tuple[str, str]]) -> list[str]:
         block = [nl, *block] if rest else block
         at = len(rest)
     # Written in place rather than replaced, so a user.js that's a symlink stays one.
-    (profile / "user.js").write_text("".join(rest[:at] + block + rest[at:]), newline="")
+    (profile / "user.js").write_text("".join(rest[:at] + block + rest[at:]), newline="", encoding="utf-8")
     return changed
 
 
@@ -321,7 +342,7 @@ def remove_prefs(profile: Path) -> dict[str, str]:
         return {}
     rest = "".join(_without(lines, spans, keep_first=False)[0])
     if rest.strip():
-        (profile / "user.js").write_text(rest, newline="")
+        (profile / "user.js").write_text(rest, newline="", encoding="utf-8")
     else:  # only zenpilot ever wrote to it
         (profile / "user.js").unlink()
     return own
@@ -339,6 +360,8 @@ def port_open(port: int) -> bool:
 
 def holder(profile: Path) -> int | None:
     """Pid of the Zen that has the profile open, if any."""
+    if WINDOWS:
+        return win.profile_holder(profile)
     if not MAC:
         # Firefox leaves a symlink "lock" -> "127.0.0.1:+<pid>" in the profile while it runs.
         try:
@@ -359,6 +382,12 @@ def quit_zen(pid: int, profile: Path, timeout: float = 30) -> None:
     if MAC:
         js = f"ObjC.import('AppKit'); $.NSRunningApplication.runningApplicationWithProcessIdentifier({pid}).terminate"
         subprocess.run(["osascript", "-l", "JavaScript", "-e", js], capture_output=True, check=True)
+    elif WINDOWS:
+        name = win.image_name(pid)
+        if name and not re.search(r"(zen|firefox)(?![a-z])", name.lower()):
+            raise ZenError(f"Zen is open on this profile, but zenpilot can't stop it. Quit it ({quit_keys()}).")
+        if name:  # else already gone
+            win.close_windows(pid)
     else:
         try:  # Firefox shuts down cleanly on SIGTERM. Check it's Zen first: a pid in a Flatpak sandbox isn't ours.
             argv0 = Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")[0].decode(errors="replace")
@@ -378,6 +407,8 @@ def _start(cmd: list[str], name: str, port: int) -> None:
     args = ["-P", name, "--remote-debugging-port", str(port)]
     if MAC:
         subprocess.run(["open", "-na", str(ZEN_APP), "--args", *args], check=True)
+    elif WINDOWS:
+        win.start_detached([*cmd, *args])
     else:  # detached, so Zen outlives the MCP server
         subprocess.Popen(
             [*cmd, *args],
@@ -434,6 +465,14 @@ def launch(
 
 
 def version() -> str | None:
+    if WINDOWS:  # zen.exe is a windowed program, so --version prints nowhere: its application.ini says
+        cmd = command()
+        ini = configparser.ConfigParser(interpolation=None)
+        try:
+            ini.read(Path(cmd[0]).parent / "application.ini", encoding="utf-8") if cmd else None
+        except (OSError, configparser.Error):
+            return None
+        return ini.get("App", "Version", fallback=None)
     if not MAC:
         cmd = command()
         try:
