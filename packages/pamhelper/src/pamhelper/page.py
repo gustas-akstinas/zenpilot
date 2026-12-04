@@ -158,10 +158,10 @@ async def _allowed(site: str, account: str, ask: Ask) -> tuple[dict, str]:
             + f". The user adds it in a terminal with: pamhelper add {site} {account}",
             "account",
         )
-    if minutes := store.held(site, account):
+    if seconds := store.held(site, account):
         raise PageError(
             f"The last try on {site} as {account} wasn't accepted, so pamhelper won't try again for "
-            f"{minutes} more minute{'s' * (minutes != 1)}: repeated tries can lock the account. Don't retry; tell "
+            f"{seconds} more second{'s' * (seconds != 1)}: repeated tries can lock the account. Don't retry; tell "
             f"the user. To try sooner they run pamhelper add {site} {account} (to fix the saved account) "
             f"or pamhelper allow {site} {account}.",
             "held",
@@ -198,7 +198,7 @@ async def sign_in(tab: browsers.Tab, site: str, account: str, *, ask: Ask = conf
     program's browser connection; it isn't closed. Its evaluate raises browsers.BrowserError while the
     page navigates. ask, sync or async, is asked the first time an account is used (default: a native
     dialog). Submits once per form step and never retries; after a try that wasn't accepted, the
-    account is held back for store.HOLD_MINUTES.
+    account is held back for store.HOLD_SECONDS.
 
     Returns the URL (without its query) the tab ended up at. Raises PageError otherwise.
     """

@@ -161,7 +161,7 @@ password, CAPTCHA, two-factor code, no form found.
   revoke* takes it back. On Linux the popup needs zenity or kdialog; without them, allow the account
   in a terminal with `pamhelper allow SITE ACCOUNT`.
 - **Only on allowed sites,** in a tab on exactly the saved host, over https (http only on localhost).
-- **No retries.** A sign-in the site didn't accept holds the account back for 30 minutes, so Claude
+- **No retries.** A sign-in the site didn't accept holds the account back for a minute, so Claude
   can't lock it by trying again. Saving the account again with `pamhelper add` ends that early.
 - **Nothing kept.** The password isn't in the result, the audit log or a HAR file. Requests and console
   messages the tab logs during a sign-in aren't recorded, and a form that stays on screen has its

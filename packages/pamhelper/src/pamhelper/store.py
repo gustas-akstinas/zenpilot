@@ -15,7 +15,7 @@ import keyring
 import keyring.errors
 
 SERVICE = "pamhelper"
-HOLD_MINUTES = 30  # after a try that wasn't accepted, no new try with that account for this long
+HOLD_SECONDS = 60  # after a try that wasn't accepted, no new try with that account for this long
 LOCAL = {"localhost", "127.0.0.1", "[::1]"}
 
 
@@ -164,12 +164,12 @@ def hold(site: str, account: str) -> None:
 
 
 def held(site: str, account: str) -> int:
-    """Minutes left before the account may be tried again, or 0."""
+    """Seconds left before the account may be tried again, or 0."""
     since = _read("holds.json").get(_key(site_of(site), account))
     if since is None:
         return 0
-    left = HOLD_MINUTES * 60 - (time.time() - since)
-    return max(0, -int(-left // 60))  # rounded up
+    left = HOLD_SECONDS - (time.time() - since)
+    return max(0, -int(-left // 1))  # rounded up
 
 
 def release(site: str, account: str) -> None:

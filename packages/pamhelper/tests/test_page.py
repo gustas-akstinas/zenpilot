@@ -228,7 +228,7 @@ async def test_a_rejected_sign_in_is_an_error_and_holds_the_account_back():
     with pytest.raises(page.PageError, match="didn't accept") as e:
         await page.sign_in(t, SITE, "claude.code", wait=2)
     assert e.value.kind == "rejected" and t.names("clear") and "s3cret" not in str(e.value)
-    assert store.held(SITE, "claude.code") == store.HOLD_MINUTES
+    assert store.held(SITE, "claude.code") == store.HOLD_SECONDS
     again = FakeTab([state()], [state("/home", pw=False)])
     with pytest.raises(page.PageError, match="won't try again") as e:
         await page.sign_in(again, SITE, "claude.code", wait=1)
@@ -304,9 +304,9 @@ async def test_a_tab_on_another_host_fills_nothing():
 def test_hold_counts_down(monkeypatch):
     store.hold(SITE, "a")
     now = store.time.time()
-    monkeypatch.setattr(store.time, "time", lambda: now + 60 * store.HOLD_MINUTES - 61)
+    monkeypatch.setattr(store.time, "time", lambda: now + store.HOLD_SECONDS - 1.5)
     assert store.held(SITE, "a") == 2
-    monkeypatch.setattr(store.time, "time", lambda: now + 60 * store.HOLD_MINUTES)
+    monkeypatch.setattr(store.time, "time", lambda: now + store.HOLD_SECONDS)
     assert store.held(SITE, "a") == 0
 
 

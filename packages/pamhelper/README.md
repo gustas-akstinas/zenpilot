@@ -92,7 +92,7 @@ Use the port of the browser the agent drives:
   away, it fills them in once more; if they're still not kept, it **submits nothing** and reports it.
 - **Read-only variable fields** that unlock on focus (a trick against autofill) are handled.
 - **No retries.** Each step is submitted once. After a try the site didn't accept (an error on the
-  page, or the form still showing), the account is held back for 30 minutes, so an agent calling
+  page, or the form still showing), the account is held back for a minute, so an agent calling
   again can't lock it. `pamhelper add` (fixing the saved account) or `pamhelper allow` ends that early.
 - **Nothing left behind.** When the form stays on screen, the variable field is emptied again. A form
   that sends the variable in the page's address is reported, and the variable is taken out of the
