@@ -23,11 +23,9 @@ requires-python = ">=3.12"
 dependencies = [
     "mcp>=2.3,<3",
     "websockets>=15,<18",
+    # The sign_in tool and the pamhelper command: packages/pamhelper in this repo.
+    "pamhelper>=0.2",
 ]
-
-[project.optional-dependencies]
-# The sign_in tool: signs in with accounts saved in pamhelper, which lives in packages/pamhelper.
-pamhelper = ["pamhelper>=0.2"]
 
 [project.urls]
 Homepage = "https://zenpilot.codesaif.dev"
@@ -36,6 +34,7 @@ Issues = "https://github.com/beSaif/zenpilot/issues"
 
 [project.scripts]
 zenpilot = "zenpilot:main"
+pamhelper = "pamhelper.cli:main"  # so installing zenpilot gives the user pamhelper's command too
 
 [tool.uv.workspace]
 members = ["packages/pamhelper"]
@@ -53,7 +52,6 @@ dev = [
     "pytest>=9.1.1",
     "pytest-asyncio>=1.4.0",
     "ruff>=0.14",
-    "pamhelper",  # so sign_in's tests run with the real thing
 ]
 
 [tool.ruff]

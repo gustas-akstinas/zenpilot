@@ -1651,7 +1651,7 @@ async def test_sign_in_says_how_to_install_pamhelper(env, monkeypatch):
     monkeypatch.setitem(sys.modules, "pamhelper", None)  # import pamhelper fails
     with pytest.raises(server.ToolError) as e:
         await server.sign_in(site="ok.com", account="claude.code")
-    assert str(e.value) == server.signin.INSTALL and "zenpilot[pamhelper]" in str(e.value)
+    assert str(e.value) == server.signin.INSTALL and "reinstall zenpilot" in str(e.value)
 
 
 async def test_sign_in_is_listed_only_with_pamhelper_installed(env, monkeypatch):

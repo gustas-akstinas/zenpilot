@@ -12,10 +12,29 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import keyring
+import keyring.errors
 
 SERVICE = "pamhelper"
 HOLD_MINUTES = 30  # after a try that wasn't accepted, no new try with that account for this long
 LOCAL = {"localhost", "127.0.0.1", "[::1]"}
+
+
+class KeychainError(Exception):
+    """The system keychain can't be used: on Linux, no Secret Service is running or it's locked."""
+
+
+def _keychain(what: str, fn, *args):
+    try:
+        return fn(*args)
+    except keyring.errors.PasswordDeleteError:
+        raise
+    except keyring.errors.KeyringError as e:
+        # Only the error's kind: never its text, which could carry what was being stored.
+        raise KeychainError(
+            f"pamhelper couldn't {what} the system keychain ({e.__class__.__name__}). It keeps variables there: "
+            "Windows Credential Manager, the macOS Keychain, or on Linux a Secret Service such as GNOME Keyring "
+            "or KWallet, which must be running and unlocked."
+        ) from None
 
 
 def home() -> Path:
@@ -69,7 +88,7 @@ def add_account(
 ) -> None:
     """Save an account. username is what's typed in the form, if it isn't the account name."""
     site = site_of(site)
-    keyring.set_password(SERVICE, _key(site, account), variable)
+    _keychain("save to", keyring.set_password, SERVICE, _key(site, account), variable)
     sites = _read("sites.json")
     entry = {"username": username or account}
     if selectors := {k: v for k, v in (selectors or {}).items() if v}:
@@ -88,7 +107,7 @@ def remove_account(site: str, account: str) -> bool:
         del sites[site]
     _write("sites.json", sites)
     try:
-        keyring.delete_password(SERVICE, _key(site, account))
+        _keychain("delete from", keyring.delete_password, SERVICE, _key(site, account))
         found = True
     except keyring.errors.PasswordDeleteError:
         pass
@@ -112,7 +131,7 @@ def accounts() -> list[tuple[str, str, str, bool]]:
 
 
 def variable(site: str, account: str) -> str | None:
-    return keyring.get_password(SERVICE, _key(site_of(site), account))
+    return _keychain("read from", keyring.get_password, SERVICE, _key(site_of(site), account))
 
 
 def granted(site: str, account: str) -> bool:

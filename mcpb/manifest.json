@@ -176,7 +176,7 @@
     },
     {
       "name": "sign_in",
-      "description": "Sign in to a site with an account saved in pamhelper, without seeing its password (needs zenpilot[pamhelper])."
+      "description": "Sign in to a site with an account saved in pamhelper, without seeing its password."
     },
     {
       "name": "report_limitation",

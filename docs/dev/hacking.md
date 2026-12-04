@@ -14,8 +14,8 @@ the integration tests run: Windows doesn't let a background app take the focus, 
 select the tabs the tests open, and a covered window stops painting. Symlink tests skip unless
 Developer Mode is on.
 
-`packages/pamhelper` is pamhelper, the package `sign_in` uses, in the same uv workspace. `uv sync`
-installs it (it's in the dev group); `pyproject.toml` always takes it from here, never from PyPI.
+`packages/pamhelper` is pamhelper, the package `sign_in` uses, in the same uv workspace. zenpilot
+depends on it, so `uv sync` installs it; `pyproject.toml` always takes it from here, never from PyPI.
 Its tests are its own: `uv run pytest packages/pamhelper/tests`, and with `-m live` the ones that
 open a local test page in Chrome. zenpilot's sign_in tests run with `scripts/live-test.sh -k sign_in`;
 they keep their made-up account in a temporary folder, through `tests/pamhelper_keyring.py`, never

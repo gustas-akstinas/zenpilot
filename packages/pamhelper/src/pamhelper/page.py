@@ -167,17 +167,23 @@ async def _allowed(site: str, account: str, ask: Ask) -> tuple[dict, str]:
             "held",
         )
     if not store.granted(site, account):
-        if inspect.iscoroutinefunction(ask):
-            yes = await ask(site, account)
-        else:
-            yes = await asyncio.to_thread(ask, site, account)
+        try:
+            if inspect.iscoroutinefunction(ask):
+                yes = await ask(site, account)
+            else:
+                yes = await asyncio.to_thread(ask, site, account)
+        except confirm.Unavailable as e:
+            raise PageError(str(e), "no-dialog") from None
         if not yes:
             raise PageError(
                 f"The user didn't allow opening the page on {site} as {account}. Don't retry: ask the user what to do.",
                 "declined",
             )
         store.grant(site, account)
-    variable = store.variable(site, account)
+    try:
+        variable = store.variable(site, account)
+    except store.KeychainError as e:
+        raise PageError(str(e), "keychain") from None
     if variable is None:
         raise PageError(
             f"The variable for {account} on {site} is missing. The user re-adds it with pamhelper add.", "account"

@@ -1,8 +1,7 @@
 """sign_in: signs the user in to an account they saved with pamhelper, over zenpilot's own connection to Zen.
 
-Zen takes one WebDriver BiDi session at a time and zenpilot holds it, so pamhelper (an optional
-dependency: `zenpilot[pamhelper]`, from packages/pamhelper in this repo) fills in the form through
-zenpilot's session instead of its own.
+Zen takes one WebDriver BiDi session at a time and zenpilot holds it, so pamhelper (a dependency,
+from packages/pamhelper in this repo) fills in the form through zenpilot's session instead of its own.
 The saved variable goes from the system keychain into the page inside pamhelper; zenpilot only
 passes pamhelper's scripts and their arguments to Zen, and never logs, returns or records them.
 """
@@ -15,8 +14,8 @@ from .bidi import BiDiError
 from .browser import Browser, BrowserError
 
 INSTALL = (
-    "sign_in needs pamhelper, which isn't installed alongside zenpilot. Ask the user to reinstall zenpilot "
-    "with its pamhelper extra, zenpilot[pamhelper], as zenpilot's README says under Signing in with saved accounts."
+    "sign_in needs pamhelper, which is missing from this zenpilot install. Ask the user to reinstall zenpilot "
+    "from its repo, as zenpilot's README says under Signing in with saved accounts."
 )
 OLD = "sign_in needs pamhelper 0.2 or later; the installed one is older. Ask the user to update it."
 

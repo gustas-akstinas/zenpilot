@@ -1405,7 +1405,7 @@ async def test_steps_report_changes_in_a_frame_they_acted_in(site, config):
 
 async def test_sign_in_with_a_saved_account(site, config, tmp_path, monkeypatch):
     """A React-style sign-in form, filled by pamhelper over zenpilot's own session, with a made-up account."""
-    pamhelper = pytest.importorskip("pamhelper", reason="needs zenpilot[pamhelper]")
+    pamhelper = pytest.importorskip("pamhelper", reason="needs pamhelper, which zenpilot depends on")
     import keyring
     from pamhelper_keyring import FileKeyring
 

@@ -1052,17 +1052,12 @@ version = "0.9.0"
 source = { editable = "." }
 dependencies = [
     { name = "mcp" },
-    { name = "websockets" },
-]
-
-[package.optional-dependencies]
-pamhelper = [
     { name = "pamhelper" },
+    { name = "websockets" },
 ]
 
 [package.dev-dependencies]
 dev = [
-    { name = "pamhelper" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
     { name = "ruff" },
@@ -1071,14 +1066,12 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "mcp", specifier = ">=2.3,<3" },
-    { name = "pamhelper", marker = "extra == 'pamhelper'", editable = "packages/pamhelper" },
+    { name = "pamhelper", editable = "packages/pamhelper" },
     { name = "websockets", specifier = ">=15,<18" },
 ]
-provides-extras = ["pamhelper"]
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "pamhelper", editable = "packages/pamhelper" },
     { name = "pytest", specifier = ">=9.1.1" },
     { name = "pytest-asyncio", specifier = ">=1.4.0" },
     { name = "ruff", specifier = ">=0.14" },

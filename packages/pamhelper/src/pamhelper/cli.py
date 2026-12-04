@@ -131,7 +131,10 @@ def main(argv: list[str] | None = None) -> None:
     a = p.parse_args(argv)
     if getattr(a, "port", 1) is None and a.fn is cmd_trigger:
         a.port = 9222
-    a.fn(a)
+    try:
+        a.fn(a)
+    except store.KeychainError as e:
+        sys.exit(f"pamhelper: {e}")
 
 
 if __name__ == "__main__":

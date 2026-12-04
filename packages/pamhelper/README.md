@@ -5,10 +5,11 @@ goes to the page with its own browser tools and calls `trigger`; pamhelper fills
 and submits it. The agent never sees the variables.
 
 - **Variables** live in your system keychain (Windows Credential Manager, macOS Keychain, Secret
-  Service on Linux). You type them into `pamhelper add` yourself; agents can't add or read them.
+  Service on Linux, such as GNOME Keyring or KWallet, running and unlocked). You type them into `pamhelper add` yourself; agents can't add or read them.
 - **One-time permission:** the first time an agent opens a page on a site with an account, you get a
   native Yes/No dialog. Yes is remembered for that site and account until you `pamhelper revoke` it.
-  You can also allow it up front when you add the account.
+  You can also allow it up front when you add the account. On Linux the dialog needs zenity or
+  kdialog; without them, use `pamhelper allow`.
 - **Browsers:** Chrome and Edge over the DevTools protocol, Zen and Firefox over WebDriver BiDi.
   The browser needs remote debugging on (see below).
 - **Only the exact site:** the variable goes only into a tab whose host is exactly the saved one,
@@ -18,10 +19,10 @@ and submits it. The agent never sees the variables.
 ## Install
 
 pamhelper comes with zenpilot, from its repo (it isn't on PyPI). With [uv](https://docs.astral.sh/uv/),
-this installs both the `zenpilot` and `pamhelper` commands:
+this installs both the `zenpilot` and `pamhelper` commands, on Windows, macOS and Linux:
 
 ```sh
-uv tool install --reinstall "zenpilot[pamhelper] @ git+https://github.com/gustas-akstinas/zenpilot" --with-executables-from pamhelper
+uv tool install --reinstall "git+https://github.com/gustas-akstinas/zenpilot"
 ```
 
 ## Save accounts

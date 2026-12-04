@@ -3,11 +3,16 @@
 Shown as a native dialog by this process, never answered through the agent.
 """
 
+import os
 import shutil
 import subprocess
 import sys
 
 TIMEOUT = 120  # seconds; no answer is a no
+
+
+class Unavailable(Exception):
+    """No dialog can be shown here (Linux without zenity or kdialog, or without a display)."""
 
 
 def text(site: str, account: str) -> str:
@@ -26,17 +31,31 @@ def ask(site: str, account: str) -> bool:
         return _windows(message)
     if sys.platform == "darwin":
         return _mac(message)
-    if shutil.which("zenity"):
-        try:
-            r = subprocess.run(
-                ["zenity", "--question", "--title=pamhelper", f"--text={message}", "--ok-label=Allow",
-                 "--cancel-label=Deny", "--default-cancel", f"--timeout={TIMEOUT}"],
-                capture_output=True, timeout=TIMEOUT + 5,
-            )  # fmt: skip
-        except subprocess.TimeoutExpired:
-            return False
-        return r.returncode == 0
-    return False
+    tool = _linux_tool()
+    if tool is None:
+        raise Unavailable(
+            "pamhelper can't show its Allow/Deny dialog here: it needs zenity or kdialog and a display. "
+            f"The user can allow the account in a terminal instead, with: pamhelper allow {site} {account}"
+        )
+    if tool == "zenity":
+        cmd = ["zenity", "--question", "--title=pamhelper", f"--text={message}", "--no-markup",
+               "--ok-label=Allow", "--cancel-label=Deny", "--default-cancel", f"--timeout={TIMEOUT}"]  # fmt: skip
+    else:
+        cmd = ["kdialog", "--title", "pamhelper", "--yes-label", "Allow", "--no-label", "Deny",
+               "--warningyesno", message]  # fmt: skip
+    try:
+        r = subprocess.run(cmd, capture_output=True, timeout=TIMEOUT + 5)
+    except subprocess.TimeoutExpired:
+        return False
+    return r.returncode == 0  # 0 is Allow; Deny, closing it and zenity's timeout are not
+
+
+def _linux_tool() -> str | None:
+    """zenity or kdialog, when there's a screen to show it on; the desktop's own toolkit first."""
+    if not (os.environ.get("WAYLAND_DISPLAY") or os.environ.get("DISPLAY")):
+        return None
+    order = ("kdialog", "zenity") if "KDE" in os.environ.get("XDG_CURRENT_DESKTOP", "") else ("zenity", "kdialog")
+    return next((t for t in order if shutil.which(t)), None)
 
 
 def _windows(message: str) -> bool:

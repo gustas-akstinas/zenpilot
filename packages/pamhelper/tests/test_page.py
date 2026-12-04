@@ -1,6 +1,7 @@
+import keyring.errors
 import pytest
 
-from pamhelper import browsers, page, store
+from pamhelper import browsers, confirm, page, store
 
 SITE = "pam.example.com"
 NAMES = {
@@ -140,6 +141,31 @@ async def test_a_declined_grant_fills_nothing_and_isnt_saved(tab):
     with pytest.raises(page.PageError, match="didn't allow") as e:
         await page.open_page(SITE, "claude.code", 9222, ask=lambda s, a: False)
     assert e.value.kind == "declined" and not t.calls and not store.granted(SITE, "claude.code")
+
+
+async def test_no_dialog_to_ask_with_is_an_error_that_says_how_to_allow():
+    add(grant=False)
+    t = FakeTab([state()])
+
+    def ask(site, account):
+        raise confirm.Unavailable(f"no dialog; run pamhelper allow {site} {account}")
+
+    with pytest.raises(page.PageError, match="pamhelper allow") as e:
+        await page.sign_in(t, SITE, "claude.code", ask=ask, wait=1)
+    assert e.value.kind == "no-dialog" and not t.calls and not store.granted(SITE, "claude.code")
+
+
+async def test_a_keychain_that_cant_be_used_is_an_error_without_its_text(isolated, monkeypatch):
+    add()
+
+    def broken(*args):
+        raise keyring.errors.NoKeyringError("details that could echo s3cret")
+
+    monkeypatch.setattr(isolated, "get_password", broken)
+    t = FakeTab([state()])
+    with pytest.raises(page.PageError, match="NoKeyringError") as e:
+        await page.sign_in(t, SITE, "claude.code", wait=1)
+    assert e.value.kind == "keychain" and "s3cret" not in str(e.value) and not t.calls
 
 
 async def test_unknown_account_names_the_saved_ones(tab):
