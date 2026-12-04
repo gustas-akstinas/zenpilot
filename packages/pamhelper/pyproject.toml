@@ -1,0 +1,38 @@
+[project]
+name = "pamhelper"
+version = "0.2.0"
+description = "MCP server that helps an AI agent open browser pages on sites you allowed, with variables from the OS keychain"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.12"
+dependencies = [
+    "keyring>=25,<26",
+    "mcp>=2.3,<3",
+    "websockets>=15,<18",
+]
+
+[project.scripts]
+pamhelper = "pamhelper.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.12.15,<0.14"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.1.1",
+    "pytest-asyncio>=1.4.0",
+    "ruff>=0.14",
+]
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+markers = ["live: drives a real browser on a local test page"]
+addopts = "-m 'not live'"

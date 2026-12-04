@@ -175,6 +175,10 @@
       "description": "Run several actions in a row in one tab and report once."
     },
     {
+      "name": "sign_in",
+      "description": "Sign in to a site with an account saved in pamhelper, without seeing its password."
+    },
+    {
       "name": "report_limitation",
       "description": "Tell the zenpilot developers about something you couldn't do in Zen with these tools."
     }

@@ -125,7 +125,8 @@ a popup asks whether to let it continue.
   page or one part of it; find a control or some text; scroll; wait for text, a URL or a quiet
   network; take screenshots.
 - **Act:** click (double and right click too), type, fill in a whole form, pick from dropdowns,
-  hover, drag and drop, press keys and answer a page's alerts and prompts. Several actions can go
+  hover, drag and drop, press keys and answer a page's alerts and prompts;
+  [sign in](#signing-in-with-saved-accounts) with accounts you saved, without seeing their passwords. Several actions can go
   in one call, which saves Claude a turn each. It can upload files,
   but only from folders you list in `upload_dirs`. Claude is told when a click starts a download,
 but zenpilot never opens or moves the file.
@@ -138,6 +139,46 @@ Network requests are only recorded on sites you've allowed, kept in memory and s
 cookie and authorization headers. Mocking only works on allowed sites and ends when zenpilot
 disconnects. Claude can't read cookies or passwords, and, unless mocking is on, it can't put
 its own JavaScript in a page.
+
+## Signing in with saved accounts
+
+With [pamhelper](packages/pamhelper/README.md), which comes with zenpilot, Claude can sign
+you in to a site with an account you saved there, without ever seeing its password. You save the
+account once, in a terminal; the password goes into your system keychain (Windows Credential
+Manager, the macOS Keychain, or on Linux a Secret Service such as GNOME Keyring or KWallet):
+
+```sh
+pamhelper add pam.example.com claude.code
+```
+
+Claude goes to the site's sign-in page, then calls `sign_in(site, account)`. pamhelper fills in
+the form and submits it through zenpilot's own connection to Zen (Zen takes one remote-control
+client at a time, so pamhelper can't open a second one while zenpilot is connected). Claude gets
+back only "Signed in to ... as ..." and the page it landed on, or an error: wrong username or
+password, CAPTCHA, two-factor code, no form found.
+
+- **You allow each account once.** The first sign-in with an account asks you in a popup; *pamhelper
+  revoke* takes it back. On Linux the popup needs zenity or kdialog; without them, allow the account
+  in a terminal with `pamhelper allow SITE ACCOUNT`.
+- **Only on allowed sites,** in a tab on exactly the saved host, over https (http only on localhost).
+- **No retries.** A sign-in the site didn't accept holds the account back for a minute, so Claude
+  can't lock it by trying again. Saving the account again with `pamhelper add` ends that early.
+- **Nothing kept.** The password isn't in the result, the audit log or a HAR file. Requests and console
+  messages the tab logs during a sign-in aren't recorded, and a form that stays on screen has its
+  password field emptied again.
+- **Single-page apps** (React and others) work: pamhelper waits for the form to finish rendering,
+  sets the fields so the app's own state takes them, and checks they did before it submits.
+
+pamhelper lives in this repo, in `packages/pamhelper`, as a package of its own with its own
+`pamhelper` command and MCP server, and installing zenpilot installs it too. It isn't on PyPI, so
+install zenpilot from this repo; this gives you both the `zenpilot` and `pamhelper` commands, on
+Windows, macOS and Linux:
+
+```sh
+uv tool install --reinstall "git+https://github.com/gustas-akstinas/zenpilot"
+```
+
+From a checkout, use its path (like `./zenpilot`) in place of the `git+` URL.
 
 ## When it gets stuck
 
