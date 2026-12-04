@@ -6,6 +6,12 @@ resolution-markers = [
     "python_full_version < '3.14'",
 ]
 
+[manifest]
+members = [
+    "pamhelper",
+    "zenpilot",
+]
+
 [[package]]
 name = "annotated-types"
 version = "0.8.0"
@@ -426,11 +432,18 @@ wheels = [
 [[package]]
 name = "pamhelper"
 version = "0.2.0"
-source = { directory = "../weblogin" }
+source = { editable = "packages/pamhelper" }
 dependencies = [
     { name = "keyring" },
     { name = "mcp" },
     { name = "websockets" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "pytest" },
+    { name = "pytest-asyncio" },
+    { name = "ruff" },
 ]
 
 [package.metadata]
@@ -1049,6 +1062,7 @@ pamhelper = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "pamhelper" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
     { name = "ruff" },
@@ -1057,13 +1071,14 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "mcp", specifier = ">=2.3,<3" },
-    { name = "pamhelper", marker = "extra == 'pamhelper'", directory = "../weblogin" },
+    { name = "pamhelper", marker = "extra == 'pamhelper'", editable = "packages/pamhelper" },
     { name = "websockets", specifier = ">=15,<18" },
 ]
 provides-extras = ["pamhelper"]
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "pamhelper", editable = "packages/pamhelper" },
     { name = "pytest", specifier = ">=9.1.1" },
     { name = "pytest-asyncio", specifier = ">=1.4.0" },
     { name = "ruff", specifier = ">=0.14" },

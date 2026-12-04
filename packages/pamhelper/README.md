@@ -17,10 +17,11 @@ and submits it. The agent never sees the variables.
 
 ## Install
 
-With [uv](https://docs.astral.sh/uv/):
+pamhelper comes with zenpilot, from its repo (it isn't on PyPI). With [uv](https://docs.astral.sh/uv/),
+this installs both the `zenpilot` and `pamhelper` commands:
 
 ```sh
-uv tool install --from path/to/pamhelper pamhelper
+uv tool install --reinstall "zenpilot[pamhelper] @ git+https://github.com/gustas-akstinas/zenpilot" --with-executables-from pamhelper
 ```
 
 ## Save accounts
@@ -99,15 +100,18 @@ Use the port of the browser the agent drives:
 ## Use it from another program
 
 Firefox and Zen take one automation client at a time. A program that already holds the
-connection (such as [zenpilot](https://github.com/gustas-akstinas/zenpilot)'s `sign_in` tool) can let
+connection (such as zenpilot's `sign_in` tool) can let
 pamhelper fill the form through its own connection instead of pamhelper opening one:
 
 ```python
 from pamhelper import BrowserError, PageError, Tab, sign_in
 
+
 class MyTab(Tab):
     async def evaluate(self, fn: str, *args: str | None):
-        ...  # call the JS function fn with args in the tab's page; raise BrowserError while it navigates
+        # Call the JS function fn with args in the tab's page; raise BrowserError while it navigates.
+        ...
+
 
 url = await sign_in(MyTab(), "pam.example.com", "claude.code", ask=my_async_or_sync_dialog)
 ```
@@ -120,7 +124,7 @@ closes the tab, and neither the result nor the error contains the variable.
 ## Develop
 
 ```sh
-uv sync
-uv run pytest                 # unit tests
-uv run pytest -m live         # opens a local test page in Chrome and, if PAMHELPER_TEST_BIDI_PORT is set, Zen
+uv sync                                          # at the repo's root: the uv workspace
+uv run pytest packages/pamhelper/tests           # unit tests
+uv run pytest packages/pamhelper/tests -m live   # opens a local test page in Chrome and, if PAMHELPER_TEST_BIDI_PORT is set, Zen
 ```

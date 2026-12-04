@@ -26,7 +26,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# The sign_in tool: signs in with accounts saved in pamhelper (https://github.com/gustas-akstinas/pamhelper).
+# The sign_in tool: signs in with accounts saved in pamhelper, which lives in packages/pamhelper.
 pamhelper = ["pamhelper>=0.2"]
 
 [project.urls]
@@ -37,9 +37,12 @@ Issues = "https://github.com/beSaif/zenpilot/issues"
 [project.scripts]
 zenpilot = "zenpilot:main"
 
+[tool.uv.workspace]
+members = ["packages/pamhelper"]
+
 [tool.uv.sources]
-# pamhelper isn't on PyPI: never let a package of that name from there stand in for it.
-pamhelper = { path = "../weblogin" }
+# pamhelper isn't on PyPI: it always comes from this repo, never from a package of that name there.
+pamhelper = { workspace = true }
 
 [build-system]
 requires = ["uv_build>=0.12.15,<0.13.0"]
@@ -50,6 +53,7 @@ dev = [
     "pytest>=9.1.1",
     "pytest-asyncio>=1.4.0",
     "ruff>=0.14",
+    "pamhelper",  # so sign_in's tests run with the real thing
 ]
 
 [tool.ruff]
@@ -60,4 +64,5 @@ select = ["E", "F", "I", "B", "UP"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+testpaths = ["tests"]  # packages/pamhelper has its own: uv run pytest packages/pamhelper/tests
 markers = ["integration: needs a live Zen on port 9222, or the one in ZENPILOT_TEST_PORT"]

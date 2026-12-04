@@ -18,7 +18,9 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - run: uv sync --locked
-      - run: uv run ruff check src tests
-      - run: uv run ruff format --check src tests
+      - run: uv run ruff check src tests packages
+      - run: uv run ruff format --check src tests packages
       # Integration tests need a live Zen with remote debugging; they skip here.
       - run: uv run pytest -m "not integration"
+      # pamhelper's own, without its live tests, which open Chrome.
+      - run: uv run pytest packages/pamhelper/tests

@@ -142,7 +142,7 @@ its own JavaScript in a page.
 
 ## Signing in with saved accounts
 
-With the optional [pamhelper](https://github.com/gustas-akstinas/pamhelper) extra, Claude can sign
+With the optional [pamhelper](packages/pamhelper/README.md) extra, Claude can sign
 you in to a site with an account you saved there, without ever seeing its password. You save the
 account once, in a terminal; the password goes into your system keychain (Windows Credential
 Manager, macOS Keychain, Secret Service):
@@ -168,14 +168,15 @@ password, CAPTCHA, two-factor code, no form found.
 - **Single-page apps** (React and others) work: pamhelper waits for the form to finish rendering,
   sets the fields so the app's own state takes them, and checks they did before it submits.
 
-Install zenpilot with the extra. pamhelper isn't on PyPI, so this takes checkouts of both, side by
-side: zenpilot's `pyproject.toml` finds pamhelper in `../weblogin`, whichever branch is checked out there.
-From the folder that holds both:
+pamhelper lives in this repo, in `packages/pamhelper`, as a package of its own with its own
+`pamhelper` command and MCP server. It isn't on PyPI, so install zenpilot with it from this repo.
+One command gives you both `zenpilot` and `pamhelper`:
 
 ```sh
-uv tool install --reinstall "./zenpilot[pamhelper]"
-uv tool install --reinstall --from ./weblogin pamhelper    # the pamhelper command, to save accounts
+uv tool install --reinstall "zenpilot[pamhelper] @ git+https://github.com/gustas-akstinas/zenpilot" --with-executables-from pamhelper
 ```
+
+From a checkout, use `"./zenpilot[pamhelper]"` (the path to it) in place of the `git+` URL.
 
 Without the extra, `sign_in` isn't offered to Claude, and calling it says how to install it.
 
