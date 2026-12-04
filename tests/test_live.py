@@ -21,7 +21,8 @@ from pathlib import Path
 import pytest
 import websockets
 
-from pamhelper import page, store
+import pamhelper
+from pamhelper import browsers, page, store
 
 pytestmark = pytest.mark.live
 SITE_DIR = Path(__file__).with_name("site")
@@ -130,8 +131,42 @@ async def test_chrome_username_then_variable(site, chrome):
 async def test_chrome_wrong_variable_is_reported(site, chrome):
     save(site, "tester", "wrong")
     await cdp_open(chrome, f"http://{site}/page.html")
-    out = await page.open_page(site, "tester", chrome, wait=3)
-    assert "the form is still showing" in out, out
+    with pytest.raises(page.PageError, match="didn't accept") as e:
+        await page.open_page(site, "tester", chrome, wait=3)
+    assert e.value.kind == "rejected" and store.held(site, "tester")
+
+
+async def test_chrome_react_style_form(site, chrome):
+    """A single-page app's controlled form that renders the password field late and re-renders on hydration."""
+    save(site)
+    await cdp_open(chrome, f"http://{site}/react.html")
+    out = await page.open_page(site, "tester", chrome)
+    assert out.endswith(f"now at http://{site}/welcome.html."), out
+
+
+async def test_chrome_react_style_wrong_variable_leaves_no_variable(site, chrome):
+    save(site, "tester", "wrong-one")
+    await cdp_open(chrome, f"http://{site}/react.html")
+    with pytest.raises(page.PageError, match="didn't accept"):
+        await page.open_page(site, "tester", chrome, wait=3)
+    tab = await browsers.open_tab(chrome, page.tab_matcher(site), "cdp")
+    try:
+        shown = await tab.evaluate("() => [document.querySelector('[name=password]').value, err.textContent]")
+    finally:
+        await tab.close()
+    assert shown == ["", "Invalid username or password"]
+
+
+async def test_chrome_sign_in_through_a_tab_the_caller_holds(site, chrome):
+    """The library API: another program's connection, which pamhelper uses but doesn't close."""
+    save(site)
+    await cdp_open(chrome, f"http://{site}/react.html")
+    tab = await browsers.open_tab(chrome, page.tab_matcher(site), "cdp")
+    try:
+        assert await pamhelper.sign_in(tab, site, "tester") == f"http://{site}/welcome.html"
+        assert await tab.evaluate("() => document.title") == "Welcome"
+    finally:
+        await tab.close()
 
 
 async def test_bidi_one_step_form(site):

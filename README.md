@@ -75,9 +75,47 @@ Use the port of the browser the agent drives:
 
 - `list_accounts()`: the saved sites and accounts, and which ones will ask you first.
 - `trigger(site, account, port?)`: open the page: fill in and submit the form in the tab open on `site`.
-  Handles forms that ask for the username first and the variable on the next step. Reports where
-  the tab ended up, or that the form is still showing (wrong variable, CAPTCHA, two-factor code).
-  pamhelper doesn't solve CAPTCHAs or enter two-factor codes.
+  Reports where the tab ended up, or an error: wrong username or variable, CAPTCHA, two-factor code,
+  no form found. pamhelper doesn't solve CAPTCHAs or enter two-factor codes.
+
+## How the form is filled
+
+- **One page or two steps.** pamhelper waits until the form stops changing before it decides. A
+  single-page app often shows the username field a moment before the variable field, or re-renders
+  the whole form while it starts up, so a form with only a username field must stay that way for 2
+  seconds before pamhelper treats it as the first of two steps.
+- **Framework-controlled inputs (React and others).** Values are set with the input's native setter,
+  React's value tracker is reset, and `input`, `change` and `blur` events follow, so the page's own
+  state takes the values. pamhelper then checks the fields still hold them. If the page threw them
+  away, it fills them in once more; if they're still not kept, it **submits nothing** and reports it.
+- **Read-only variable fields** that unlock on focus (a trick against autofill) are handled.
+- **No retries.** Each step is submitted once. After a try the site didn't accept (an error on the
+  page, or the form still showing), the account is held back for 30 minutes, so an agent calling
+  again can't lock it. `pamhelper add` (fixing the saved account) or `pamhelper allow` ends that early.
+- **Nothing left behind.** When the form stays on screen, the variable field is emptied again. A form
+  that sends the variable in the page's address is reported, and the variable is taken out of the
+  address bar.
+
+## Use it from another program
+
+Firefox and Zen take one automation client at a time. A program that already holds the
+connection (such as [zenpilot](https://github.com/gustas-akstinas/zenpilot)'s `sign_in` tool) can let
+pamhelper fill the form through its own connection instead of pamhelper opening one:
+
+```python
+from pamhelper import BrowserError, PageError, Tab, sign_in
+
+class MyTab(Tab):
+    async def evaluate(self, fn: str, *args: str | None):
+        ...  # call the JS function fn with args in the tab's page; raise BrowserError while it navigates
+
+url = await sign_in(MyTab(), "pam.example.com", "claude.code", ask=my_async_or_sync_dialog)
+```
+
+`sign_in` checks the account is saved, allowed and not held back, asks the user the first time
+(with `ask`, by default pamhelper's own dialog), fills in and submits the form, and returns the URL
+(without its query) the tab ended up at, or raises `PageError`, whose `kind` says why. It never
+closes the tab, and neither the result nor the error contains the variable.
 
 ## Develop
 

@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 import keyring
 
 SERVICE = "pamhelper"
+HOLD_MINUTES = 30  # after a try that wasn't accepted, no new try with that account for this long
 LOCAL = {"localhost", "127.0.0.1", "[::1]"}
 
 
@@ -75,6 +76,7 @@ def add_account(
         entry["selectors"] = selectors
     sites.setdefault(site, {})[account] = entry
     _write("sites.json", sites)
+    release(site, account)
 
 
 def remove_account(site: str, account: str) -> bool:
@@ -91,6 +93,7 @@ def remove_account(site: str, account: str) -> bool:
     except keyring.errors.PasswordDeleteError:
         pass
     revoke(site, account)
+    release(site, account)
     return found
 
 
@@ -132,3 +135,25 @@ def revoke(site: str, account: str | None = None) -> int:
     if gone:
         _write("grants.json", grants)
     return len(gone)
+
+
+def hold(site: str, account: str) -> None:
+    """Hold an account back after a try that wasn't accepted, so a retry can't lock it."""
+    holds = _read("holds.json")
+    holds[_key(site_of(site), account)] = time.time()
+    _write("holds.json", holds)
+
+
+def held(site: str, account: str) -> int:
+    """Minutes left before the account may be tried again, or 0."""
+    since = _read("holds.json").get(_key(site_of(site), account))
+    if since is None:
+        return 0
+    left = HOLD_MINUTES * 60 - (time.time() - since)
+    return max(0, -int(-left // 60))  # rounded up
+
+
+def release(site: str, account: str) -> None:
+    holds = _read("holds.json")
+    if holds.pop(_key(site_of(site), account), None) is not None:
+        _write("holds.json", holds)

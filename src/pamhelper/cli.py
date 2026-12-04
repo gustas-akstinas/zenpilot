@@ -56,6 +56,7 @@ def cmd_allow(a) -> None:
         sys.exit(f"pamhelper: no account {a.account} for {store.site_of(a.site)}. Add it first.")
     if _yes(f"Allow AI agents to open pages on {store.site_of(a.site)} as {a.account} from now on?"):
         store.grant(a.site, a.account)
+        store.release(a.site, a.account)
         print("Allowed.")
 
 
