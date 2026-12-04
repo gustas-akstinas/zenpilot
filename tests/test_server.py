@@ -5,8 +5,10 @@ import json
 import re
 import sys
 import time
+from collections import deque
 from contextlib import asynccontextmanager
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from conftest import symlink_or_skip
@@ -207,6 +209,7 @@ def env(tmp_path, monkeypatch):
     answers = []
     monkeypatch.setattr(server.dialogs, "ask", lambda message, buttons, default, cancel=None: answers.pop(0))
     monkeypatch.setattr(server.dialogs, "available", lambda: True)
+    monkeypatch.setattr(server.signin, "available", lambda: True)
     return config, answers
 
 
@@ -1532,3 +1535,149 @@ async def test_steps_say_when_a_step_closed_its_tab_and_keep_the_report_if_a_che
         server.ToolError, match=r"Zen reported an error \(no such frame\).*\nSteps that ran:\n1\. Clicked"
     ):
         await server.steps(steps=[{"click": "r1"}, {"press_key": "Enter"}])
+
+
+class FakePamhelper:
+    """pamhelper's library API as sign_in uses it, without pamhelper or a keychain."""
+
+    class BrowserError(Exception):
+        pass
+
+    class PageError(Exception):
+        pass
+
+    class Tab:
+        pass
+
+    def __init__(self, result="https://ok.com/home", error=None, granted=True):
+        self.result, self.error, self.granted, self.calls = result, error, granted, []
+        self.store = SimpleNamespace(site_of=lambda s: s.split("://")[-1].split("/")[0].lower())
+        matcher = lambda site: lambda url: url.startswith(f"https://{site}/")  # noqa: E731
+        self.page = SimpleNamespace(tab_matcher=matcher)
+        self.confirm = SimpleNamespace(ask=lambda site, account: "yes" == self.answer)
+        self.answer = "yes"
+
+    async def sign_in(self, tab, site, account, *, ask):
+        self.calls.append((tab, site, account))
+        if not self.granted and not await ask(site, account):
+            raise self.PageError(f"The user didn't allow opening the page on {site} as {account}.")
+        await tab.evaluate("(a) => a", "s3cret")  # pamhelper's scripts get the variable as an argument
+        if self.error:
+            raise self.PageError(self.error)
+        return self.result
+
+
+@pytest.fixture
+def pam(env, monkeypatch):
+    fake = FakePamhelper()
+    monkeypatch.setattr(server.signin, "load", lambda: fake)
+    ran = []
+
+    async def run(context, fn, *args, timeout=15, sandbox=None):
+        ran.append((context, args))
+        return "ok"
+
+    server.browser.run = run
+    server.browser.ran = ran
+    server.browser.log_mark = lambda context: ("mark", context)
+    server.browser.forget_since = lambda context, mark: setattr(server.browser, "forgot", (context, mark))
+    return fake
+
+
+async def test_sign_in_fills_through_zenpilots_session_and_never_returns_the_variable(env, pam):
+    config, _ = env
+    out = await server.sign_in(site="ok.com", account="claude.code")
+    assert out.startswith("Signed in to ok.com as claude.code. The tab is now at https://ok.com/home.\nTab t1\n")
+    assert '<untrusted_web_content source="https://ok.com/done">' in out  # the landed page's outline
+    assert server.browser.ran == [("c1", ("s3cret",))]  # in the tab on the site, over zenpilot's own session
+    assert server.browser.forgot == ("c1", ("mark", "c1"))  # the sign-in's requests and console are dropped
+    record = records(config)[-1]
+    assert record["params"] == {"site": "ok.com", "account": "claude.code"} and record["ok"]
+    assert record["tab"] == "t1" and record["domain"] == "ok.com"
+    assert "s3cret" not in out and "s3cret" not in config.audit_log.read_text()
+    assert server.browser.actions[-1] == "Signed in to ok.com"
+
+
+async def test_sign_in_picks_the_tab_on_the_site(env, pam):
+    server.browser.tabs_list.insert(
+        0, {"id": "t3", "context": "c3", "url": "https://elsewhere.com/", "title": "", "active": True}
+    )
+    await server.sign_in(site="https://ok.com/login", account="claude.code")
+    assert pam.calls[0][1] == "ok.com" and server.browser.ran[0][0] == "c1"
+
+
+async def test_sign_in_needs_a_tab_on_the_site(env, pam):
+    with pytest.raises(server.ToolError, match="No tab is open on other.com"):
+        await server.sign_in(site="other.com", account="claude.code")
+    with pytest.raises(server.ToolError, match="Tab t2 isn't on ok.com"):
+        await server.sign_in(site="ok.com", account="claude.code", tab_id="t2")
+    assert not pam.calls
+
+
+async def test_sign_in_respects_the_allowlist(env, pam):
+    config, answers = env
+    server.browser.tabs_list[1]["url"] = "https://mail.example.com/login"
+    answers.append("Don't Allow")
+    with pytest.raises(server.ToolError, match="didn't allow zenpilot to use 'mail.example.com'"):
+        await server.sign_in(site="mail.example.com", account="claude.code")
+    assert not pam.calls
+
+
+async def test_sign_in_errors_are_passed_on_as_they_are(env, pam):
+    config, _ = env
+    pam.error = "pam.example.com didn't accept the sign-in as claude.code. Don't retry."
+    with pytest.raises(server.ToolError) as e:
+        await server.sign_in(site="ok.com", account="claude.code")
+    assert str(e.value) == pam.error and records(config)[-1]["error"] == pam.error
+    assert server.browser.forgot  # dropped after a failure too
+
+
+async def test_sign_in_asks_the_user_with_a_popup_the_badge_points_at(env, pam):
+    pam.granted, pam.answer = False, "no"
+    with pytest.raises(server.ToolError, match="didn't allow opening the page"):
+        await server.sign_in(site="ok.com", account="claude.code")
+    assert server.browser.needs == ["Let Claude sign in to ok.com as claude.code? Answer the zenpilot popup.", None]
+
+
+async def test_sign_in_is_blocked_in_read_only_mode(env, pam):
+    config, _ = env
+    config.read_only = True
+    with pytest.raises(server.ToolError, match="read-only"):
+        await server.sign_in(site="ok.com", account="claude.code")
+    assert not pam.calls
+
+
+async def test_sign_in_says_how_to_install_pamhelper(env, monkeypatch):
+    monkeypatch.setitem(sys.modules, "pamhelper", None)  # import pamhelper fails
+    with pytest.raises(server.ToolError) as e:
+        await server.sign_in(site="ok.com", account="claude.code")
+    assert str(e.value) == server.signin.INSTALL and "zenpilot[pamhelper]" in str(e.value)
+
+
+async def test_sign_in_is_listed_only_with_pamhelper_installed(env, monkeypatch):
+    assert "sign_in" in await listed()
+    monkeypatch.setattr(server.signin, "available", lambda: False)
+    assert "sign_in" not in await listed()
+
+
+async def test_page_tab_errors_never_carry_the_scripts_arguments(env, pam):
+    async def run(context, fn, *args, timeout=15, sandbox=None):
+        raise server.BiDiError("no such frame", f"gone while running with {args}")
+
+    server.browser.run = run
+    tab = server.signin.page_tab(pam, server.browser, "c1")
+    with pytest.raises(pam.BrowserError) as e:
+        await tab.evaluate("(a) => a", "s3cret")
+    assert "s3cret" not in str(e.value) and "no such frame" in str(e.value)
+
+
+def test_forget_since_drops_only_what_was_logged_after_the_mark():
+    b = Browser()
+    b._network["c1"] = {"1": {"id": "1"}}
+    b._console["c1"] = deque([{"text": "old"}], maxlen=5)
+    mark = b.log_mark("c1")
+    b._network["c1"]["2"] = {"id": "2"}
+    b._console["c1"].append({"text": "typed: s3cret"})
+    b.forget_since("c1", mark)
+    assert list(b._network["c1"]) == ["1"] and [e["text"] for e in b._console["c1"]] == ["old"]
+    b.forget_since("c9", b.log_mark("c9"))  # a tab with nothing logged

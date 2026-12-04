@@ -20,6 +20,10 @@ allow_request_mocking = false            # true: Claude may make a page's reques
 dangerously_allow_all_sites = false      # skips the allowlist. Please don't.
 ```
 
+`sign_in` (with the [pamhelper extra](../README.md#signing-in-with-saved-accounts)) has no settings
+here: its accounts and who may use them are pamhelper's (`pamhelper list`). Like any action, it only
+works on allowed sites and is off in read-only mode.
+
 On/off settings take `true` or `false`, without quotes. `"true"` or `1` won't work.
 `zenpilot doctor` points out settings it doesn't know, which are often typos.
 

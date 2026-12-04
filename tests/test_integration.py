@@ -114,10 +114,10 @@ class Session:
 
 
 @asynccontextmanager
-async def zenpilot(config):
+async def zenpilot(config, extra_env: dict | None = None):
     venv = os.pathsep.join(str(ROOT / ".venv" / d) for d in ("bin", "Scripts"))  # Scripts on Windows
     exe = shutil.which("zenpilot", path=venv) or "zenpilot"
-    env = {"ZENPILOT_CONFIG": str(config.path), "ZENPILOT_STATE": str(config.state)}
+    env = {"ZENPILOT_CONFIG": str(config.path), "ZENPILOT_STATE": str(config.state)} | (extra_env or {})
     params = StdioServerParameters(command=exe, env=env)
     async with Client(params) as client:
         yield Session(client)
@@ -1401,3 +1401,47 @@ async def test_steps_report_changes_in_a_frame_they_acted_in(site, config):
         )
         assert 'button "frame clicked:true:localhost"' in out, out  # in the frame
         assert "click:true" in out  # and on the page around it
+
+
+async def test_sign_in_with_a_saved_account(site, config, tmp_path, monkeypatch):
+    """A React-style sign-in form, filled by pamhelper over zenpilot's own session, with a made-up account."""
+    pamhelper = pytest.importorskip("pamhelper", reason="needs zenpilot[pamhelper]")
+    import keyring
+    from pamhelper_keyring import FileKeyring
+
+    home = tmp_path / "pamhelper"
+    monkeypatch.setenv("PAMHELPER_HOME", str(home))
+    old = keyring.get_keyring()
+    keyring.set_keyring(FileKeyring())  # never the real keychain, here or in zenpilot's process
+    extra = {
+        "PAMHELPER_HOME": str(home),
+        "PYTHON_KEYRING_BACKEND": "pamhelper_keyring.FileKeyring",
+        "PYTHONPATH": str(ROOT / "tests"),
+    }
+    host = site.removeprefix("http://")
+    try:
+        async with zenpilot(config, extra) as s, fixture_tab(s, f"{site}/signin.html") as tab:
+            assert "No saved account 'tester'" in await s.err("sign_in", site=host, account="tester")
+
+            pamhelper.store.add_account(host, "tester", "pa55-word")
+            pamhelper.store.grant(host, "tester")
+            out = await s.ok("sign_in", site=host, account="tester")
+            assert out.startswith(f"Signed in to {host} as tester. The tab is now at {site}/page2.html.")
+            assert "You navigated here." in out  # the outline of the page it landed on
+
+            # The app logged what was typed and sent it: zenpilot keeps none of it.
+            await s.ok("navigate", url=f"{site}/signin.html", tab_id=tab)
+            pamhelper.store.add_account(host, "tester", "wrong-one")
+            assert "didn't accept" in await s.err("sign_in", site=host, account="tester")
+            logs = await s.ok("read_console", tab_id=tab)
+            requests = await s.ok("read_network_requests", tab_id=tab)
+            assert "wrong-one" not in logs + requests and "form state" not in logs
+            page = await s.ok("read_page", tab_id=tab)
+            assert "Invalid username or password" in page and 'type=password value="' not in page  # emptied
+
+            # No second try: that could lock the account.
+            assert "won't try again" in await s.err("sign_in", site=host, account="tester")
+        audit = config.audit.read_text(encoding="utf-8")
+        assert '"tool": "sign_in"' in audit and "pa55-word" not in audit and "wrong-one" not in audit
+    finally:
+        keyring.set_keyring(old)

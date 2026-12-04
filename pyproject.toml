@@ -25,6 +25,10 @@ dependencies = [
     "websockets>=15,<18",
 ]
 
+[project.optional-dependencies]
+# The sign_in tool: signs in with accounts saved in pamhelper (https://github.com/gustas-akstinas/pamhelper).
+pamhelper = ["pamhelper>=0.2"]
+
 [project.urls]
 Homepage = "https://zenpilot.codesaif.dev"
 Repository = "https://github.com/beSaif/zenpilot"
@@ -32,6 +36,10 @@ Issues = "https://github.com/beSaif/zenpilot/issues"
 
 [project.scripts]
 zenpilot = "zenpilot:main"
+
+[tool.uv.sources]
+# pamhelper isn't on PyPI: never let a package of that name from there stand in for it.
+pamhelper = { path = "../weblogin" }
 
 [build-system]
 requires = ["uv_build>=0.12.15,<0.13.0"]
