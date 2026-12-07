@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Back office sign in</title></head>
+<body>
+<div id="root"></div>
+<script>
+  // Behaves like a React single-page app's sign-in form, without React:
+  // - it renders in stages: first only the username field, then (on "hydration") the whole form,
+  //   replacing the nodes it rendered before, so anything filled in too early is gone;
+  // - inputs are controlled: the app keeps their values in its own state, which only changes through
+  //   input events that React's value tracker counts as a change. Setting el.value through the
+  //   element's own setter updates the tracker, so the event is ignored and the state stays empty;
+  // - the password field is read-only until it's focused, against browser autofill;
+  // - a wrong sign-in shows "Invalid username or password" and keeps the form.
+  const nativeValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
+  const state = {username: "", password: "", error: "", busy: false};
+  const nodes = {};
+
+  function input(name, type) {
+    const el = document.createElement("input");
+    el.name = name;
+    el.type = type;
+    let tracked = "";
+    Object.defineProperty(el, "value", {
+      configurable: true,
+      get() { return nativeValue.get.call(this); },
+      set(v) { tracked = "" + v; nativeValue.set.call(this, v); },
+    });
+    el._valueTracker = {getValue: () => tracked, setValue: (v) => { tracked = "" + v; }};
+    return el;
+  }
+
+  function render(stage) {
+    const root = document.getElementById("root");
+    root.textContent = "";
+    const form = document.createElement("form");
+    const user = nodes.username = input("username", "text");
+    user.placeholder = "Username";
+    form.append(user);
+    if (stage === "full") {
+      const pass = nodes.password = input("password", "password");
+      pass.placeholder = "Password";
+      pass.readOnly = true;
+      pass.addEventListener("focus", () => { pass.readOnly = false; });
+      const button = document.createElement("button");
+      button.type = "submit";
+      button.textContent = "Login";
+      form.append(pass, button);
+      form.addEventListener("submit", (e) => {
+        e.preventDefault();
+        setTimeout(() => {  // as if the server answered
+          if (state.username === "tester" && state.password === "pa55-word") location.href = "welcome.html";
+          else { state.error = "Invalid username or password"; update(); }
+        }, 200);
+      });
+      const err = document.createElement("p");
+      err.setAttribute("role", "alert");
+      err.id = "err";
+      form.append(err);
+    }
+    root.append(form);
+    update();
+  }
+
+  // Like React's re-render: the DOM shows the state, whatever was set on it directly.
+  function update() {
+    for (const [name, el] of Object.entries(nodes)) if (el.isConnected && el.value !== state[name]) el.value = state[name];
+    const err = document.getElementById("err");
+    if (err) err.textContent = state.error;
+  }
+
+  // Like React's root listener: an input event counts only if the value differs from the tracker's.
+  document.getElementById("root").addEventListener("input", (e) => {
+    const el = e.target;
+    const now = nativeValue.get.call(el);
+    if (el._valueTracker.getValue() === now) return;
+    el._valueTracker.setValue(now);
+    state[el.name] = now;
+    update();
+  });
+
+  setTimeout(() => render("username"), 300);
+  setTimeout(() => render("full"), 1200);
+</script>
+</body>
+</html>

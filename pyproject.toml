@@ -23,6 +23,8 @@ requires-python = ">=3.12"
 dependencies = [
     "mcp>=2.3,<3",
     "websockets>=15,<18",
+    # The sign_in tool and the pamhelper command: packages/pamhelper in this repo.
+    "pamhelper>=0.2",
 ]
 
 [project.urls]
@@ -32,6 +34,14 @@ Issues = "https://github.com/beSaif/zenpilot/issues"
 
 [project.scripts]
 zenpilot = "zenpilot:main"
+pamhelper = "pamhelper.cli:main"  # so installing zenpilot gives the user pamhelper's command too
+
+[tool.uv.workspace]
+members = ["packages/pamhelper"]
+
+[tool.uv.sources]
+# pamhelper isn't on PyPI: it always comes from this repo, never from a package of that name there.
+pamhelper = { workspace = true }
 
 [build-system]
 requires = ["uv_build>=0.12.15,<0.13.0"]
@@ -52,4 +62,5 @@ select = ["E", "F", "I", "B", "UP"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+testpaths = ["tests"]  # packages/pamhelper has its own: uv run pytest packages/pamhelper/tests
 markers = ["integration: needs a live Zen on port 9222, or the one in ZENPILOT_TEST_PORT"]

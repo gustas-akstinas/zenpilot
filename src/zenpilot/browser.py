@@ -1214,6 +1214,23 @@ class Browser:
             self._console.pop(tab["context"], None)
         return picked
 
+    def log_mark(self, context: str) -> tuple[set[str], list[dict]]:
+        """What a tab's request and console lists hold now, for forget_since."""
+        # The entries themselves, not their id()s: kept alive, their ids can't be reused by new ones.
+        return set(self._network.get(context, {})), list(self._console.get(context, ()))
+
+    def forget_since(self, context: str, mark: tuple[set[str], list[dict]]) -> None:
+        """Drop the tab's requests and console messages logged since log_mark, e.g. a sign-in's."""
+        keys, entries = mark
+        if requests := self._network.get(context):
+            for key in [k for k in requests if k not in keys]:
+                del requests[key]
+        if console := self._console.get(context):
+            old = {id(e) for e in entries}
+            kept = [e for e in console if id(e) in old]
+            console.clear()
+            console.extend(kept)
+
     def _on_created(self, params: dict) -> None:
         if params.get("parent") is None:
             self._pages[params["context"]] = params.get("url") or ""

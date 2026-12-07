@@ -23,7 +23,7 @@ from mcp.server.subscriptions import InMemorySubscriptionBus
 from mcp.shared.subscriptions import ToolsListChanged
 from pydantic import ConfigDict
 
-from . import dialogs, har
+from . import dialogs, har, signin
 from .bidi import BiDiError
 from .browser import (
     CONSOLE_LIMIT,
@@ -106,6 +106,8 @@ def _hidden() -> frozenset[str]:
         hidden.add("upload")
     if cfg.read_only:
         hidden |= MUTATING
+    if not signin.available():
+        hidden.add("sign_in")
     return frozenset(hidden)
 
 
@@ -221,6 +223,7 @@ ACTIONS = {
     "wait_for": ("Waiting for the page", "Waited for the page"),
     "upload": ("Attaching files", "Attached files"),
     "handle_dialog": ("Answering a dialog", "Answered a dialog"),
+    "sign_in": ("Signing in to {site}", "Signed in to {site}"),
 }
 
 
@@ -241,7 +244,12 @@ def _action(done: bool = False) -> str:
     if key := ref and browser.ref_key(ref):
         role, _, label = key.partition(" ")
         el = _quote(label.strip('"')) if label else f"a {role}"
-    site = domain_of(kwargs["url"]) if kwargs.get("url") else "a new tab"
+    if kwargs.get("url"):
+        site = domain_of(kwargs["url"])
+    elif kwargs.get("site"):  # sign_in's: a host, or a URL
+        site = domain_of(str(kwargs["site"]) if "://" in str(kwargs["site"]) else f"https://{kwargs['site']}")
+    else:
+        site = "a new tab"
     return ACTIONS[name][done].format(el=el, site=site, option=_quote(kwargs.get("option", "")))
 
 
@@ -1417,6 +1425,47 @@ async def steps(steps: list[Step], tab_id: str | None = None) -> str:
     if landed.get() or why == "the page closed its tab":
         return result
     return result + await browser.changes(tab, acted)
+
+
+@tool(mutates=True)
+async def sign_in(site: str, account: str, tab_id: str | None = None) -> str:
+    """Sign the user in to site with an account they saved in pamhelper, in the tab already open on site.
+
+    Go to the site's sign-in page first (navigate or new_tab), then call this. It fills in the saved
+    username and password and submits the form; you never see the password. site: the host, like
+    pam.example.com, or a URL on it. account: the account's name, as the user saved it. tab_id: the
+    tab, if not the one you last used on site. The first sign-in with an account asks the user in a popup.
+    Returns the page you land on, or an error (wrong password, CAPTCHA, two-factor code, no form).
+    Never call it again after an error: repeated tries can lock the account. Tell the user instead.
+    """
+    pamhelper = signin.load()
+    site = signin.site_of(pamhelper, site)
+    tabs = await browser.tabs(probe=False)
+    if tab_id is not None:
+        found = await browser.tab(tab_id)
+        if not pamhelper.page.tab_matcher(site)(found["url"]):
+            raise BrowserError(
+                f"Tab {found['id']} isn't on {site} (over https). Navigate it to the site's sign-in page first."
+            )
+    else:
+        found = signin.tab_on(pamhelper, site, tabs, browser.default(t["id"] for t in tabs))
+        if found is None:
+            raise BrowserError(
+                f"No tab is open on {site} (over https). Open its sign-in page with new_tab or navigate first."
+            )
+    tab = await _tab(found["id"])  # the site must be allowed, as for any call that acts on a page
+
+    async def ask(where: str, name: str) -> bool:
+        question = f"Let Claude sign in to {where} as {name}?"
+        return bool(await _popup(question, pamhelper.confirm.ask, where, name))
+
+    try:
+        url = await signin.sign_in(pamhelper, browser, tab["context"], site, account, ask)
+    except pamhelper.PageError as e:
+        raise Blocked(str(e)) from None  # the site's or the account's answer, not a zenpilot problem
+    landed.set(tab)  # the result shows the page signed in to, like a click that loads one
+    where = url if _allowed(_cfg.get(), url) else domain_of(url)
+    return f"Signed in to {site} as {account}. The tab is now at {where}."
 
 
 @mcp.tool(structured_output=False)
